@@ -115,7 +115,13 @@ VERIFY_IP_DOMAINS = [
     "browserleaks.com",
 ]
 
-CLAUDE_GPT_ALL = list(dict.fromkeys(CLAUDE_DOMAINS + CHATGPT_DOMAINS + VERIFY_IP_DOMAINS))
+APPLE_ID_DOMAINS = [
+    "apple.com",
+    "icloud.com",
+    "mzstatic.com",
+]
+
+CLAUDE_GPT_ALL = list(dict.fromkeys(CLAUDE_DOMAINS + CHATGPT_DOMAINS + VERIFY_IP_DOMAINS + APPLE_ID_DOMAINS))
 
 META_AI_DOMAINS = [
     "meta.ai",
@@ -191,7 +197,7 @@ DEFAULT_KEYWORDS = []
 # 一键预设：每组是一批完整域名后缀，面板里可以一键添加或删除
 PRESETS = [
     {"id": "claude_gpt", "name": "Claude + ChatGPT 完整套装（静态 ISP 推荐）",
-     "desc": "一键覆盖 Claude、ChatGPT 网页与 App、Auth0/Arkose 登录鉴权、CF/hCaptcha 盾牌、Stripe 支付及接码/IP 纯净度检测",
+     "desc": "一键覆盖 Claude、ChatGPT 网页与 App、Auth0/Arkose 登录鉴权、CF/hCaptcha 盾牌、Stripe 支付、接码/IP 纯净度检测及美区 Apple ID 注册",
      "suffix": CLAUDE_GPT_ALL},
     {"id": "gemini", "name": "Gemini / Google AI",
      "desc": "完整覆盖 Gemini、AI Studio、NotebookLM、DeepMind、Google Labs、Jules、Opal、IDX 等（不含 YouTube）",
@@ -846,13 +852,56 @@ def _fetch(opener, url, timeout=12):
         return {"error": str(e), "ms": round((time.time() - t) * 1000)}
 
 
+def _friendly_proxy_error(err_str, via=None):
+    if via == "direct":
+        return err_str
+    low = err_str.lower()
+    if "104" in low or "connection reset by peer" in low:
+        return (
+            "%s（常见原因：Proxy-Seller 端口与协议不对应，如 50100 需选 HTTP，50101 需选 SOCKS5；"
+            "或认证密码丢失）" % err_str
+        )
+    if "407" in low or "proxy authentication" in low or "auth" in low:
+        return "%s（常见原因：代理用户名或密码错误，请在右上角重新填写完整密码后保存）" % err_str
+    if "eof" in low or "remote end closed" in low or "badstatusline" in low:
+        return (
+            "%s（常见原因：上游代理协议与端口不匹配，Proxy-Seller 请确认 SOCKS5 用 50101、HTTP 用 50100）"
+            % err_str
+        )
+    if "timed out" in low or "timeout" in low:
+        return "%s（连接超时：请检查静态 ISP 代理 IP、端口是否可用，或是否需要添加 A 机白名单）" % err_str
+    return err_str
+
+
+def probe_upstream_handshake(state, timeout=4):
+    """保存上游配置后发起一次轻量握手预检，提前发现端口/协议错配或认证失败。"""
+    if not state.get("upstream"):
+        return None
+    op = _opener(state["probe"]["b"])
+    r = _fetch(op, "https://api.ipify.org", timeout=timeout)
+    if "error" in r:
+        return (
+            "配置已保存，但检测到上游握手失败 (%s)。"
+            "请核对：1. 端口与协议是否匹配（Proxy-Seller SOCKS5 通常为 50101，HTTP 为 50100）；"
+            "2. 密码是否重新填写。" % r["error"]
+        )
+    status = r.get("status", 0)
+    if status in (403, 407) or status >= 500:
+        return (
+            "配置已保存，但上游握手预检返回 HTTP %s。"
+            "请核对：1. 端口与协议是否匹配（Proxy-Seller SOCKS5 通常为 50101，HTTP 为 50100）；"
+            "2. 密码是否重新填写。" % status
+        )
+    return None
+
+
 def exit_test(state, via):
     port = {"direct": None, "b": state["probe"]["b"], "smart": state["probe"]["smart"]}[via]
     op = _opener(port)
     out = {"via": via}
     r = _fetch(op, "https://ipinfo.io/json")
     if "error" in r:
-        out["ip_error"] = r["error"]
+        out["ip_error"] = _friendly_proxy_error(r["error"], via)
     else:
         try:
             j = json.loads(r["body"])
@@ -873,6 +922,8 @@ def exit_test(state, via):
     ):
         res = _fetch(op, test_url)
         res.pop("body", None)
+        if "error" in res:
+            res["error"] = _friendly_proxy_error(res["error"], via)
         out[key] = res
     return out
 
@@ -1011,6 +1062,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "server": up["outbound"]["server"],
                     "port": up["outbound"]["server_port"],
                     "username": up["outbound"].get("username", ""),
+                    "has_password": bool(up["outbound"].get("password")),
                 } if up else None,
                 "links": node_links(state),
                 "debug_log": bool(state.get("debug_log")),
@@ -1094,13 +1146,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     state = load_state()
                     outbound = parse_link(str(data.get("link", "")))
                     old = state.get("upstream")
+                    old_ob = (old or {}).get("outbound") or {}
+                    if data.get("keep_password") and "password" not in outbound:
+                        if (
+                            old_ob.get("password")
+                            and outbound.get("server") == old_ob.get("server")
+                            and outbound.get("username") == old_ob.get("username")
+                        ):
+                            outbound["password"] = old_ob["password"]
                     state["upstream"] = {"outbound": outbound}
                     ok, msg = apply_config(state)
+                    warn = None
                     if ok:
                         save_state(state)
+                        warn = probe_upstream_handshake(state, timeout=4)
+                        msg = warn if warn else "配置已保存并生效，上游握手正常"
                     else:
                         state["upstream"] = old
-                self._send(200 if ok else 400, {"ok": ok, "message": msg} if ok else {"error": msg})
+                self._send(200 if ok else 400, {"ok": ok, "message": msg, "warn": bool(warn)} if ok else {"error": msg})
             elif sub == "/api/test":
                 via = data.get("via")
                 if via not in ("direct", "b", "smart"):

@@ -66,7 +66,7 @@ pre{background:var(--code);padding:10px;border-radius:6px;max-height:320px;overf
     <h2>当前出口状态 / 节点链接</h2>
     <table id="bStatus"></table>
     <p class="mute" style="margin:8px 0 6px">也可在此直接粘贴一行代理串（<code>IP:端口:用户:密码</code>）或 B 机节点分享链接（<code>vless://</code> / <code>hy2://</code> 等）：</p>
-    <input id="bLink" placeholder="vless://... 或 1.2.3.4:50100:user:pass">
+    <input id="bLink" placeholder="vless://... 或 1.2.3.4:50101:user:pass">
     <div class="row" style="margin-top:auto;padding-top:10px"><button id="bSave">保存链接并生效</button></div>
   </section>
 
@@ -80,7 +80,7 @@ pre{background:var(--code);padding:10px;border-radius:6px;max-height:320px;overf
       </div>
       <div class="field">
         <span>端口</span>
-        <input id="ispPort" placeholder="如 50100">
+        <input id="ispPort" placeholder="如 50101(SOCKS5) 或 50100(HTTP)">
       </div>
     </div>
     <div class="field" style="margin-top:8px">
@@ -97,6 +97,8 @@ pre{background:var(--code);padding:10px;border-radius:6px;max-height:320px;overf
         <input id="ispPass" type="password" placeholder="Proxy-Seller 密码">
       </div>
     </div>
+    <p class="mute" style="margin:8px 0 0">注：Proxy-Seller 等服务商通常成对分配端口，首端口（如 <code>50100</code>）为 HTTP，次端口（如 <code>50101</code>）才是 SOCKS5，请注意对应选好的协议。</p>
+    <div id="ispWarn" class="warn" style="font-size:12px;margin-top:6px;display:none"></div>
     <div class="row" style="margin-top:auto;padding-top:10px">
       <button id="ispSave">保存静态 ISP 并生效</button>
       <button class="ghost" id="ispClear" type="button">清空表单</button>
@@ -111,7 +113,7 @@ pre{background:var(--code);padding:10px;border-radius:6px;max-height:320px;overf
   <section class="card wide">
     <h2>智能分流：走静态 ISP / B 机的网站</h2>
     <p class="mute">只对两个"智能分流"节点（节点 3、4）生效。每行一个。域名后缀会同时匹配子域名，例如 <code>openai.com</code> 会包含 <code>api.openai.com</code>。保存后几秒内自动生效，不用重启，客户端也不用更新。</p>
-    <h2 style="font-size:14px;margin:12px 0 6px">一键预设（已补全全部关联与鉴权域名）</h2>
+    <h2 style="font-size:14px;margin:12px 0 6px">一键预设（已补全全部关联、鉴权与美区 Apple ID 注册域名）</h2>
     <p class="mute">新安装默认一组都没启用，需要手动点"一键添加"才会生效；点"一键删除"立即移除这一组的全部域名，不影响其他域名。</p>
     <div id="presets"></div>
     <div class="cols">
@@ -187,7 +189,7 @@ async function login() {
 const NODES = [
   ["hy2", "节点 1 · Hysteria2", "A 机直连，UDP 协议，适合 YouTube 与日常高速上网"],
   ["vless", "节点 2 · VLESS Reality", "A 机直连，TCP 协议，稳定直出"],
-  ["smart", "节点 3 · 智能分流 VLESS Reality", "推荐主力：Claude/GPT 等列表网站走静态 ISP，其余 A 直连"],
+  ["smart", "节点 3 · 智能分流 VLESS Reality", "推荐主力：Claude/GPT/Apple ID 等列表网站走静态 ISP，其余 A 直连"],
   ["smart_hy2", "节点 4 · 智能分流 Hysteria2", "分流规则同节点 3，UDP 协议"],
 ];
 
@@ -288,8 +290,10 @@ function syncIspFields() {
   $("#ispPort").value = state.upstream.port || "";
   $("#ispUser").value = state.upstream.username || "";
   $("#ispProto").value = state.upstream.link_type === "http" ? "http" : "socks5";
-  if (state.upstream.username) {
-    $("#ispPass").placeholder = "已保存（如需更改请重新输入）";
+  if (state.upstream.has_password || state.upstream.username) {
+    $("#ispPass").placeholder = "已保存（留空则沿用原密码，如需更改请重填）";
+  } else {
+    $("#ispPass").placeholder = "Proxy-Seller 密码";
   }
 }
 
@@ -357,9 +361,19 @@ $("#nodes").onclick = async e => {
 };
 $("#ispHost").oninput = e => tryAutoSplitIsp(e.target.value);
 $("#ispSave").onclick = e => busy(e.target, async () => {
+  const passVal = $("#ispPass").value.trim();
   const link = buildLinkFromFields();
-  const r = await api("upstream", {link});
-  toast("静态 ISP " + r.message);
+  const r = await api("upstream", {link, keep_password: passVal === ""});
+  const warnBox = $("#ispWarn");
+  if (r.warn) {
+    warnBox.textContent = r.message;
+    warnBox.style.display = "block";
+    toast(r.message, 8000);
+  } else {
+    warnBox.textContent = "";
+    warnBox.style.display = "none";
+    toast("静态 ISP " + r.message);
+  }
   $("#ispPass").value = "";
   state = await api("state");
   syncIspFields();
@@ -372,10 +386,22 @@ $("#ispClear").onclick = () => {
   $("#ispUser").value = "";
   $("#ispPass").value = "";
   $("#ispPass").placeholder = "Proxy-Seller 密码";
+  $("#ispWarn").textContent = "";
+  $("#ispWarn").style.display = "none";
 };
 $("#bSave").onclick = e => busy(e.target, async () => {
   const r = await api("upstream", {link: $("#bLink").value.trim()});
-  toast(r.message); $("#bLink").value = ""; state = await api("state"); syncIspFields(); await refreshStatus();
+  const warnBox = $("#ispWarn");
+  if (r.warn) {
+    warnBox.textContent = r.message;
+    warnBox.style.display = "block";
+    toast(r.message, 8000);
+  } else {
+    warnBox.textContent = "";
+    warnBox.style.display = "none";
+    toast(r.message);
+  }
+  $("#bLink").value = ""; state = await api("state"); syncIspFields(); await refreshStatus();
 });
 $("#rulesSave").onclick = e => busy(e.target, async () => {
   const lines = id => $(id).value.split("\n").map(x => x.trim()).filter(Boolean);
