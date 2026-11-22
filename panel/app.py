@@ -5,10 +5,11 @@
   app.py init            首次安装时生成节点密钥、端口和面板密码
   app.py serve           运行管理面板
   app.py apply           按 state.json 重新生成 sing-box 配置并重启
-  app.py info            显示面板地址和节点链接
+  app.py info            显示面板地址、证书状态和节点链接
   app.py reset-password  重置面板密码
   app.py set-upstream <分享链接或IP:端口:用户:密码>  设置静态 ISP / B 机出口
-  app.py set-domain <域名>       给面板和 Hysteria2 申请正式证书
+  app.py set-domain <域名> [--force]  给面板和 Hysteria2 申请/续期正式证书
+  app.py cert-status     查看当前 HTTPS 证书状态
 """
 import base64
 import hashlib
@@ -491,6 +492,165 @@ def parse_link(link):
     raise ValueError("不支持的链接类型: %s" % scheme)
 
 
+# ---------------------------------------------------------------- 证书管理
+
+def _valid_cert_pair(name):
+    crt = os.path.join(ETC, name + ".crt")
+    key = os.path.join(ETC, name + ".key")
+    return (
+        os.path.exists(crt) and os.path.getsize(crt) > 0
+        and os.path.exists(key) and os.path.getsize(key) > 0
+    )
+
+
+def cert_paths(state, fallback):
+    """有域名且正式证书文件有效时用 Let's Encrypt 证书，否则回退到自签名证书。"""
+    name = "domain" if state.get("domain") and _valid_cert_pair("domain") else fallback
+    return os.path.join(ETC, name + ".crt"), os.path.join(ETC, name + ".key")
+
+
+def cert_info(state):
+    crt, _ = cert_paths(state, "panel")
+    domain = state.get("domain")
+    using_domain_cert = bool(domain and _valid_cert_pair("domain"))
+    info = {
+        "domain": domain,
+        "using_domain_cert": using_domain_cert,
+        "panel_url": panel_url(state),
+        "issuer": "",
+        "subject": "",
+        "not_after": "",
+        "san": "",
+        "self_signed": not using_domain_cert,
+        "expired": False,
+        "domain_match": False,
+    }
+    if not os.path.exists(crt) or os.path.getsize(crt) == 0:
+        return info
+    code, out = run(["openssl", "x509", "-in", crt, "-noout", "-subject", "-issuer", "-enddate", "-ext", "subjectAltName"])
+    if code != 0:
+        code, out = run(["openssl", "x509", "-in", crt, "-noout", "-subject", "-issuer", "-enddate"])
+    if code == 0:
+        for line in out.splitlines():
+            s = line.strip()
+            if s.startswith("subject="):
+                info["subject"] = s[8:].strip()
+            elif s.startswith("issuer="):
+                info["issuer"] = s[7:].strip()
+            elif s.startswith("notAfter="):
+                info["not_after"] = s[9:].strip()
+            elif "DNS:" in s or "IP Address:" in s:
+                info["san"] = s
+        if info["subject"] and info["issuer"] and info["subject"] == info["issuer"]:
+            info["self_signed"] = True
+    code_exp, _ = run(["openssl", "x509", "-in", crt, "-noout", "-checkend", "0"])
+    info["expired"] = (code_exp != 0)
+    if domain:
+        code_m, _ = run(["openssl", "x509", "-in", crt, "-noout", "-checkhost", domain])
+        info["domain_match"] = (code_m == 0)
+    return info
+
+
+def find_acme():
+    for p in (os.path.expanduser("~/.acme.sh/acme.sh"), "/root/.acme.sh/acme.sh"):
+        if os.path.exists(p):
+            return p
+    return os.path.expanduser("~/.acme.sh/acme.sh")
+
+
+def _port_free_tcp(port):
+    for fam, addr in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):
+        if fam == socket.AF_INET6 and not socket.has_ipv6:
+            continue
+        s = socket.socket(fam, socket.SOCK_STREAM)
+        try:
+            if fam == socket.AF_INET6:
+                s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            s.bind((addr, port))
+        except OSError:
+            return False
+        finally:
+            s.close()
+    return True
+
+
+def issue_domain_cert(domain, force=False):
+    """申请/更新 Let's Encrypt ECC 正式证书并应用到面板和 Hysteria2。"""
+    try:
+        domain = clean_list([domain])[0]
+    except (ValueError, IndexError):
+        raise ValueError("域名格式不对: %s" % domain)
+
+    state = load_state()
+    try:
+        addrs = socket.getaddrinfo(domain, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
+        ips = {a[4][0] for a in addrs}
+    except socket.gaierror:
+        ips = set()
+
+    if state["server_ip"] not in ips:
+        raise ValueError(
+            "%s 当前解析到 %s，不是本机 %s。"
+            "请先把域名 A/AAAA 记录指向本机（Cloudflare 请关闭小黄云，改为「仅 DNS」），等几分钟再试。"
+            % (domain, ", ".join(sorted(ips)) or "（无记录）", state["server_ip"])
+        )
+
+    if not _port_free_tcp(80):
+        raise ValueError("本机 80 端口当前被其他程序占用，请先停止占用 80 端口的服务（如 nginx / caddy / apache）再申请证书")
+
+    acme = find_acme()
+    if not os.path.exists(acme):
+        email = "admin@%s" % domain
+        code, out = run(["sh", "-c", "curl -fsSL https://get.acme.sh | sh -s email=%s" % urllib.parse.quote(email)], timeout=300)
+        if code != 0:
+            raise ValueError("安装 acme.sh 失败:\n" + out[-1500:])
+        acme = find_acme()
+
+    code, out = run([acme, "--set-default-ca", "--server", "letsencrypt"], timeout=60)
+    if code != 0:
+        raise ValueError("设置 Let's Encrypt CA 失败:\n" + out[-1000:])
+
+    issue_cmd = [acme, "--issue", "-d", domain, "--standalone", "--keylength", "ec-256"]
+    try:
+        if ipaddress.ip_address(state["server_ip"]).version == 6:
+            issue_cmd.append("--listen-v6")
+    except ValueError:
+        pass
+    if force:
+        issue_cmd.append("--force")
+
+    code, out = run(issue_cmd, timeout=300)
+    if code not in (0, 2):
+        raise ValueError("申请证书失败（请确认安全组/防火墙已放行 TCP 80 端口）:\n" + out[-1500:])
+
+    crt_path = os.path.join(ETC, "domain.crt")
+    key_path = os.path.join(ETC, "domain.key")
+    code, out = run([
+        acme, "--install-cert", "-d", domain, "--ecc",
+        "--fullchain-file", crt_path,
+        "--key-file", key_path,
+        "--reloadcmd", "systemctl restart sb-relay vps-relay-panel",
+    ], timeout=120)
+    if code != 0:
+        raise ValueError("安装证书失败:\n" + out[-1500:])
+
+    os.chmod(key_path, 0o600)
+    os.chmod(crt_path, 0o644)
+    if not _valid_cert_pair("domain"):
+        raise ValueError("证书文件生成异常（文件为空），请检查 acme.sh 输出")
+
+    code_chk, out_chk = run(["openssl", "x509", "-in", crt_path, "-noout", "-checkhost", domain])
+    if code_chk != 0:
+        raise ValueError("已安装的证书与域名 %s 不匹配: %s" % (domain, out_chk))
+
+    state["domain"] = domain
+    ok, msg = apply_config(state)
+    if not ok:
+        raise ValueError(msg)
+    save_state(state)
+    return state
+
+
 # ---------------------------------------------------------------- 配置生成
 
 def link_name(state, suffix):
@@ -515,9 +675,9 @@ def node_links(state):
         v["uuid"], h, v["port"], v["sni"], v["public_key"], v["short_id"], link_name(state, "reality"))
 
     def hy2_link(node, suffix):
-        if state.get("domain"):
+        if state.get("domain") and _valid_cert_pair("domain"):
             return "hysteria2://%s@%s:%d?sni=%s&alpn=h3#%s" % (
-                urllib.parse.quote(node["password"]), h, node["port"], state["domain"], link_name(state, suffix))
+                urllib.parse.quote(node["password"]), state["domain"], node["port"], state["domain"], link_name(state, suffix))
         return "hysteria2://%s@%s:%d?sni=%s&alpn=h3&insecure=1#%s" % (
             urllib.parse.quote(node["password"]), h, node["port"], ib["hy2"]["sni"], link_name(state, suffix))
 
@@ -541,14 +701,8 @@ def build_rules(state):
     return {"version": 3, "rules": [rule]}
 
 
-def cert_paths(state, fallback):
-    """有域名时用 Let's Encrypt 证书，否则用自签名证书。"""
-    name = "domain" if state.get("domain") and os.path.exists(os.path.join(ETC, "domain.crt")) else fallback
-    return os.path.join(ETC, name + ".crt"), os.path.join(ETC, name + ".key")
-
-
 def panel_url(state):
-    host = state.get("domain") or host_for_link(state["server_ip"])
+    host = state.get("domain") if (state.get("domain") and _valid_cert_pair("domain")) else host_for_link(state["server_ip"])
     return "https://%s:%d%s/" % (host, state["panel"]["port"], state["panel"]["path"])
 
 
@@ -1055,6 +1209,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(200, {
                 "name": state.get("name", "A"),
                 "server_ip": state["server_ip"],
+                "domain": state.get("domain"),
+                "cert": cert_info(state),
                 "rules": state["rules"],
                 "presets": preset_status(state),
                 "upstream": {
@@ -1069,7 +1225,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "ports": {k: state["inbounds"][k]["port"] for k in ("vless", "hy2", "smart", "smart_hy2")},
             })
         elif sub == "/api/status":
-            self._send(200, {"a": system_status(), "b": upstream_status(state)})
+            self._send(200, {"a": system_status(), "b": upstream_status(state), "cert": cert_info(state)})
         elif sub == "/api/reboot":
             self._send(200, reboot_info(state))
         elif sub == "/api/logs":
@@ -1108,6 +1264,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if sub == "/api/logout":
                 self._send(200, {"ok": True}, headers={
                     "Set-Cookie": "vr_session=; Path=%s/; Max-Age=0" % state["panel"]["path"]})
+            elif sub == "/api/domain":
+                domain = str(data.get("domain", "")).strip()
+                force = bool(data.get("force", False))
+                with lock:
+                    new_state = issue_domain_cert(domain, force=force)
+                self._send(200, {
+                    "ok": True,
+                    "message": "正式证书已申请并生效，请使用域名地址重新打开面板（并重新导入 Hysteria2 节点）",
+                    "cert": cert_info(new_state),
+                    "links": node_links(new_state),
+                })
             elif sub == "/api/rules":
                 with lock:
                     state = load_state()
@@ -1213,20 +1380,56 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(400, {"error": str(e)})
 
 
+class DynamicTLSServer(http.server.ThreadingHTTPServer):
+    """支持证书热重载、按线程独立握手的 HTTPS 服务器，避免证书更新后仍返回旧证书或握手阻塞主循环。"""
+    allow_reuse_address = True
+
+    def __init__(self, server_address, handler_cls):
+        self._ssl_lock = threading.Lock()
+        self._ssl_ctx = None
+        self._cert_sig = None
+        super().__init__(server_address, handler_cls)
+        self._get_ssl_context()
+
+    def _get_ssl_context(self):
+        state = load_state()
+        crt, key = cert_paths(state, "panel")
+        try:
+            sig = (crt, key, os.path.getmtime(crt), os.path.getmtime(key))
+        except OSError:
+            sig = (crt, key, 0, 0)
+        with self._ssl_lock:
+            if self._ssl_ctx is None or self._cert_sig != sig:
+                ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+                ctx.load_cert_chain(crt, key)
+                self._ssl_ctx = ctx
+                self._cert_sig = sig
+            return self._ssl_ctx
+
+    def process_request_thread(self, request, client_address):
+        try:
+            ctx = self._get_ssl_context()
+            request.settimeout(15)
+            tls_sock = ctx.wrap_socket(request, server_side=True)
+            tls_sock.settimeout(None)
+        except (ssl.SSLError, OSError):
+            self.shutdown_request(request)
+            return
+        super().process_request_thread(tls_sock, client_address)
+
+
 def serve():
     state = load_state()
     if socket.has_ipv6:
-        class Server(http.server.ThreadingHTTPServer):
+        class Server6(DynamicTLSServer):
             address_family = socket.AF_INET6
         try:
-            srv = Server(("::", state["panel"]["port"]), Handler)
+            srv = Server6(("::", state["panel"]["port"]), Handler)
         except OSError:
-            srv = http.server.ThreadingHTTPServer(("0.0.0.0", state["panel"]["port"]), Handler)
+            srv = DynamicTLSServer(("0.0.0.0", state["panel"]["port"]), Handler)
     else:
-        srv = http.server.ThreadingHTTPServer(("0.0.0.0", state["panel"]["port"]), Handler)
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(*cert_paths(state, "panel"))
-    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+        srv = DynamicTLSServer(("0.0.0.0", state["panel"]["port"]), Handler)
     threading.Thread(target=post_boot_check, daemon=True).start()
     srv.serve_forever()
 
@@ -1256,10 +1459,30 @@ def pick_port(env, used):
 
 
 def self_signed(name, cn):
-    run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
-         "-nodes", "-days", "3650", "-subj", "/CN=" + cn,
-         "-keyout", os.path.join(ETC, name + ".key"), "-out", os.path.join(ETC, name + ".crt")])
-    os.chmod(os.path.join(ETC, name + ".key"), 0o600)
+    try:
+        ipaddress.ip_address(cn)
+        san = "IP:" + cn
+    except ValueError:
+        san = "DNS:" + cn
+    crt = os.path.join(ETC, name + ".crt")
+    key = os.path.join(ETC, name + ".key")
+    cmd = [
+        "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+        "-nodes", "-days", "3650", "-subj", "/CN=" + cn,
+        "-addext", "subjectAltName=" + san,
+        "-keyout", key, "-out", crt,
+    ]
+    code, out = run(cmd)
+    if code != 0:
+        cmd_old = [
+            "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+            "-nodes", "-days", "3650", "-subj", "/CN=" + cn,
+            "-keyout", key, "-out", crt,
+        ]
+        code, out = run(cmd_old)
+        if code != 0:
+            raise SystemExit("生成自签名证书失败: " + out)
+    os.chmod(key, 0o600)
 
 
 def detect_ip():
@@ -1322,7 +1545,14 @@ def cmd_init():
 def cmd_info():
     state = load_state()
     links = node_links(state)
+    ci = cert_info(state)
     print("管理面板: " + panel_url(state))
+    if ci["using_domain_cert"] and not ci["self_signed"] and not ci["expired"]:
+        print("HTTPS 证书: 正式证书 (%s，到期时间: %s)" % (ci["domain"], ci["not_after"] or "未知"))
+    elif ci["expired"]:
+        print("HTTPS 证书: 已过期！请运行 vps-relay set-domain %s --force 续期" % (ci["domain"] or "你的域名"))
+    else:
+        print("HTTPS 证书: 自签名证书（浏览器会提示危险，可运行 vps-relay set-domain 你的域名 申请正式证书）")
     pw_file = os.path.join(ETC, ".initial-password")
     if os.path.exists(pw_file):
         print("初始密码: %s  （在面板里改密码后此文件会被删除）" % open(pw_file).read().strip())
@@ -1335,48 +1565,20 @@ def cmd_info():
                                       if up else "未设置（请在面板里填写 Proxy-Seller 参数或节点链接）"))
 
 
-ACME = os.path.expanduser("~/.acme.sh/acme.sh")
-
-
-def cmd_set_domain(domain):
-    """用 acme.sh 申请 Let's Encrypt 证书，给面板和 Hysteria2 用，自动续期。"""
-    try:
-        domain = clean_list([domain])[0]
-    except (ValueError, IndexError):
-        raise SystemExit("域名格式不对: %s" % domain)
+def cmd_cert_status():
     state = load_state()
+    print(json.dumps(cert_info(state), ensure_ascii=False, indent=2))
+
+
+def cmd_set_domain(domain, force=False):
+    """用 acme.sh 申请 Let's Encrypt 证书，给面板和 Hysteria2 用，自动续期。"""
+    print("正在为 %s 申请/更新 Let's Encrypt 证书（需要本机 TCP 80 端口可从外网访问）..." % domain)
     try:
-        ips = {a[4][0] for a in socket.getaddrinfo(domain, None, socket.AF_INET)}
-    except socket.gaierror:
-        ips = set()
-    if state["server_ip"] not in ips:
-        raise SystemExit("%s 当前解析到 %s，不是本机 %s。\n请先把域名 A 记录指向本机"
-                         "（Cloudflare 请关闭小黄云，用「仅 DNS」），等几分钟再试。"
-                         % (domain, ", ".join(sorted(ips)) or "（无记录）", state["server_ip"]))
-    if not os.path.exists(ACME):
-        print("安装 acme.sh ...")
-        code, out = run(["sh", "-c", "curl -fsSL https://get.acme.sh | sh"], timeout=300)
-        if code != 0:
-            raise SystemExit("安装 acme.sh 失败:\n" + out)
-    run([ACME, "--set-default-ca", "--server", "letsencrypt"])
-    print("申请证书（需要本机 80 端口可以从外网访问）...")
-    code, out = run([ACME, "--issue", "-d", domain, "--standalone", "--keylength", "ec-256"], timeout=300)
-    if code not in (0, 2):
-        raise SystemExit("申请证书失败:\n" + out[-2000:])
-    code, out = run([ACME, "--install-cert", "-d", domain, "--ecc",
-                     "--fullchain-file", os.path.join(ETC, "domain.crt"),
-                     "--key-file", os.path.join(ETC, "domain.key"),
-                     "--reloadcmd", "systemctl restart sb-relay vps-relay-panel"], timeout=120)
-    if code != 0:
-        raise SystemExit("安装证书失败:\n" + out[-2000:])
-    os.chmod(os.path.join(ETC, "domain.key"), 0o600)
-    state["domain"] = domain
-    ok, msg = apply_config(state)
-    if not ok:
-        raise SystemExit(msg)
-    save_state(state)
+        state = issue_domain_cert(domain, force=force)
+    except ValueError as e:
+        raise SystemExit(str(e))
     run(["systemctl", "restart", "vps-relay-panel"])
-    print("完成，证书会自动续期。")
+    print("完成，证书已安装并自动续期。")
     print("管理面板: " + panel_url(state))
     links = node_links(state)
     print("两个 Hysteria2 节点链接已更新（不再需要跳过证书验证），请在客户端重新导入:\n%s\n%s"
@@ -1395,6 +1597,8 @@ def main():
         sys.exit(0 if ok else 1)
     elif cmd == "info":
         cmd_info()
+    elif cmd == "cert-status":
+        cmd_cert_status()
     elif cmd == "reset-password":
         state = load_state()
         pw = secrets.token_urlsafe(9)
@@ -1404,7 +1608,8 @@ def main():
         remove_initial_password()
         print("新密码: " + pw)
     elif cmd == "set-domain" and len(sys.argv) > 2:
-        cmd_set_domain(sys.argv[2])
+        force = "--force" in sys.argv[3:]
+        cmd_set_domain(sys.argv[2], force=force)
     elif cmd == "set-upstream" and len(sys.argv) > 2:
         state = load_state()
         state["upstream"] = {"outbound": parse_link(sys.argv[2])}

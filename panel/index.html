@@ -106,6 +106,18 @@ pre{background:var(--code);padding:10px;border-radius:6px;max-height:320px;overf
   </section>
 
   <section class="card wide">
+    <h2>域名与 HTTPS 证书（消除浏览器「危险」提示）</h2>
+    <p class="mute">浏览器显示「危险 / 证书错误」是因为当前正在使用自签名证书或证书已过期。将域名 A 记录指向本机 IP（Cloudflare 需关闭小黄云，改为「仅 DNS」），并放行本机 TCP 80 端口后，在此一键申请 Let's Encrypt 正式证书（自动热加载并自动续期）。</p>
+    <table id="certInfo"></table>
+    <div class="row">
+      <input id="domainIn" placeholder="输入已解析到本机的域名，例如 lighter.loifo.top" style="max-width:360px">
+      <button id="domainApply">申请 / 更新正式证书</button>
+      <button class="ghost" id="domainForce">强制重新签发</button>
+    </div>
+    <div id="certMsg" class="mute" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card wide">
     <h2>节点（导入 v2rayN / 小火箭 / HomeProxy）</h2>
     <div id="nodes"></div>
   </section>
@@ -201,6 +213,31 @@ function renderNodes() {
       <div class="qr" id="q-${k}"></div></div>`).join("");
 }
 
+function renderCert(c) {
+  if (!c) return;
+  let statusHtml;
+  if (c.expired) {
+    statusHtml = `<span class="bad">证书已过期，请点击「强制重新签发」</span>`;
+  } else if (c.using_domain_cert && !c.self_signed && c.domain_match) {
+    statusHtml = `<span class="ok">正式证书有效（Let's Encrypt，自动续期）</span>`;
+  } else if (c.using_domain_cert && !c.domain_match) {
+    statusHtml = `<span class="bad">证书与绑定域名不匹配，请重新签发</span>`;
+  } else {
+    statusHtml = `<span class="warn">自签名证书（浏览器会显示「危险」，请绑定域名申请正式证书）</span>`;
+  }
+  $("#certInfo").innerHTML = `
+    <tr><td>证书状态</td><td>${statusHtml}</td></tr>
+    <tr><td>绑定域名</td><td>${c.domain ? `<b>${esc(c.domain)}</b>` : '<span class="mute">未绑定</span>'}</td></tr>
+    <tr><td>面板地址</td><td><a href="${esc(c.panel_url)}" style="color:var(--accent)">${esc(c.panel_url)}</a></td></tr>
+    <tr><td>签发机构</td><td>${esc(c.issuer || "-")}</td></tr>
+    <tr><td>到期时间</td><td>${esc(c.not_after || "-")}</td></tr>`;
+  if (!$("#domainIn").value && c.domain) {
+    $("#domainIn").value = c.domain;
+  } else if (!$("#domainIn").value && !/^\d+(\.\d+){3}$/.test(location.hostname) && !location.hostname.includes(":")) {
+    $("#domainIn").value = location.hostname;
+  }
+}
+
 const PRESET_BADGE = {on: ["已启用", "ok"], partial: ["部分启用", "warn"], off: ["未启用", "mute"]};
 
 function renderPresets() {
@@ -231,6 +268,7 @@ function fmtUptime(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 8640
 
 async function refreshStatus() {
   const s = await api("status");
+  if (s.cert) renderCert(s.cert);
   const a = s.a;
   $("#aStatus").innerHTML = `
     <tr><td>sing-box</td><td><span class="dot" style="background:var(--${a.service ? "ok" : "bad"})"></span>${a.service ? "运行中" : "未运行"}</td></tr>
@@ -330,11 +368,35 @@ function buildLinkFromFields() {
   return `${proto}://${auth}${host}:${port}`;
 }
 
+async function applyDomain(btn, force) {
+  const domain = $("#domainIn").value.trim();
+  if (!domain) { toast("请输入域名"); return; }
+  $("#certMsg").className = "mute";
+  $("#certMsg").textContent = "正在申请 Let's Encrypt 证书，通常需要 10~30 秒，请耐心等待...";
+  await busy(btn, async () => {
+    try {
+      const r = await api("domain", {domain, force});
+      state.cert = r.cert;
+      state.links = r.links;
+      renderCert(r.cert);
+      renderNodes();
+      $("#certMsg").className = "ok";
+      $("#certMsg").innerHTML = `${esc(r.message)}：<a href="${esc(r.cert.panel_url)}" style="color:var(--accent)">${esc(r.cert.panel_url)}</a>`;
+      toast("证书已生效", 5000);
+    } catch (e) {
+      $("#certMsg").className = "bad";
+      $("#certMsg").textContent = e.message;
+      throw e;
+    }
+  });
+}
+
 async function boot() {
   state = await api("state");
   $("#login").hidden = true; $("#app").hidden = false;
   $("#title").textContent = state.name + " 中转面板"; dbgLabel(state.debug_log);
   syncIspFields();
+  renderCert(state.cert);
   renderNodes(); renderRules();
   refreshStatus().catch(e => toast(e.message));
   refreshReboot().catch(() => {});
@@ -348,6 +410,8 @@ $("#pwBtn").onclick = async () => {
   const nw = prompt("新密码（至少 8 位）"); if (nw === null) return;
   try { await api("password", {old, new: nw}); toast("已修改，请重新登录"); showLogin(); } catch (e) { toast(e.message, 5000); }
 };
+$("#domainApply").onclick = e => applyDomain(e.target, false);
+$("#domainForce").onclick = e => applyDomain(e.target, true);
 $("#nodes").onclick = async e => {
   const c = e.target.dataset.copy, q = e.target.dataset.qr;
   if (c) { try { await navigator.clipboard.writeText(state.links[c]); toast("已复制"); } catch { const r = document.createRange(); r.selectNodeContents($("#l-" + c)); getSelection().removeAllRanges(); getSelection().addRange(r); toast("请手动复制已选中的链接"); } }
