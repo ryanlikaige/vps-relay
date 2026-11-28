@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# vps-relay 一键安装：sing-box（四个节点）+ 网页管理面板
-#   安装/升级: bash install.sh
-#   卸载:      bash install.sh uninstall
+# vps-relay 一键安装/升级脚本：sing-box（4节点）+ 网页管理面板
+#   安装/升级:   bash install.sh
+#   带域名安装:  DOMAIN=lighter.loifo.top bash install.sh
+#   卸载:        bash install.sh uninstall
 # 可选环境变量: SB_VERSION REPO BRANCH SERVER_IP NODE_NAME REALITY_SNI
-#              VLESS_PORT HY2_PORT SMART_PORT SMART_HY2_PORT PANEL_PORT B_LINK DOMAIN ENABLE_BBR=0
+#              VLESS_PORT HY2_PORT SMART_PORT SMART_HY2_PORT PANEL_PORT ISP_PROXY DOMAIN ENABLE_BBR=0
 set -euo pipefail
+trap '' HUP
 
 SB_VERSION="${SB_VERSION:-1.14.4}"
 REPO="${REPO:-ryanlikaige/vps-relay}"
@@ -86,7 +88,7 @@ EOF
   chmod 755 /usr/local/bin/vps-relay
 }
 
-install_services() {
+write_services() {
   cat > /etc/systemd/system/sb-relay.service <<EOF
 [Unit]
 Description=sing-box (vps-relay)
@@ -120,7 +122,24 @@ WantedBy=multi-user.target
 EOF
   systemctl daemon-reload
   systemctl enable sb-relay vps-relay-panel >/dev/null 2>&1
-  systemctl restart sb-relay vps-relay-panel
+}
+
+sync_existing_config() {
+  # 仅迁移 state.json 并生成校验 config.json/rules.json，暂不重启 sb-relay，避免中断代理 SSH
+  python3 - "$OPT/panel" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import app
+
+state = app.load_state()
+app.write_rules(state)
+cfg = app.build_config(state)
+ok, out = app.check_config(cfg)
+if not ok:
+    raise SystemExit("sing-box 配置检查失败:\n" + out)
+app.backup(app.CONFIG)
+app.write_json(app.CONFIG, cfg)
+PY
 }
 
 open_firewall() {
@@ -132,7 +151,7 @@ print(s['panel']['port'], s['inbounds']['vless']['port'], s['inbounds']['smart']
   if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
     ufw allow "$1/tcp" >/dev/null; ufw allow "$2/tcp" >/dev/null; ufw allow "$3/tcp" >/dev/null; ufw allow "$4/udp" >/dev/null
     ufw allow "$5/udp" >/dev/null
-    ufw allow 80/tcp >/dev/null  # 申请/续期证书用
+    ufw allow 80/tcp >/dev/null
   elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
     firewall-cmd -q --permanent --add-port="$1/tcp" --add-port="$2/tcp" --add-port="$3/tcp" --add-port="$4/udp" --add-port="$5/udp" --add-port=80/tcp
     firewall-cmd -q --reload
@@ -153,26 +172,42 @@ EOF
 install_deps
 install_singbox
 install_code
+write_services
+
 if [ ! -f "$ETC/state.json" ]; then
   VPS_RELAY_ETC="$ETC" VPS_RELAY_OPT="$OPT" python3 "$OPT/panel/app.py" init
 else
-  echo "检测到已有配置，保留节点和规则，只升级程序"
-  python3 "$OPT/panel/app.py" apply >/dev/null || true
+  echo "检测到已有配置，保留节点并同步最新规则与配置..."
+  sync_existing_config
 fi
-install_services
+
 open_firewall
 enable_bbr
+
+# 先重启面板加载新版后端，最后再重启 sb-relay，防止通过代理连 SSH 时断连导致面板未升级
+systemctl restart vps-relay-panel
+systemctl restart sb-relay
 
 sleep 2
 systemctl is-active -q sb-relay || { journalctl -u sb-relay -n 30 --no-pager; die "sing-box 启动失败"; }
 systemctl is-active -q vps-relay-panel || { journalctl -u vps-relay-panel -n 30 --no-pager; die "面板启动失败"; }
+
 if [ -n "${DOMAIN:-}" ]; then
-  vps-relay set-domain "$DOMAIN" || red "域名证书没有申请成功，面板暂时用 IP 访问。解决后运行: vps-relay set-domain $DOMAIN"
+  vps-relay set-domain "$DOMAIN" || red "域名证书申请失败，面板暂用自签名证书。解决后运行: vps-relay set-domain $DOMAIN"
+else
+  EXISTING_DOMAIN=$(python3 -c "import json; print(json.load(open('$ETC/state.json')).get('domain') or '')" 2>/dev/null || true)
+  if [ -n "$EXISTING_DOMAIN" ] && [ ! -s "$ETC/domain.crt" ]; then
+    echo "检测到已绑定域名 $EXISTING_DOMAIN 但缺少有效证书文件，尝试自动补签..."
+    vps-relay set-domain "$EXISTING_DOMAIN" --force || red "证书自动补签失败，请在面板点击申请或运行: vps-relay set-domain $EXISTING_DOMAIN --force"
+  fi
 fi
+
 green "安装完成"
 echo
 vps-relay info
 echo
-grep -q '"domain": "' "$ETC/state.json" || echo "面板目前用自签名证书。想去掉浏览器警告，把域名解析到本机后运行: vps-relay set-domain 你的域名"
-echo "如果服务商有安全组/防火墙，请放行上面的面板端口(TCP)、两个 VLESS 端口(TCP)和两个 Hysteria2 端口(UDP)。"
-echo "常用命令: vps-relay info | vps-relay reset-password | vps-relay set-domain 域名 | systemctl restart sb-relay"
+if [ ! -s "$ETC/domain.crt" ]; then
+  echo "当前使用自签名证书，绑定域名并放行 TCP 80 后可在面板一键申请，或运行: vps-relay set-domain 你的域名"
+fi
+echo "安全组需放行：面板端口(TCP)、VLESS 端口x2(TCP)、Hysteria2 端口x2(UDP)、80 端口(TCP，证书用)。"
+echo "常用命令: vps-relay info | vps-relay reset-rules | vps-relay set-domain 域名 | vps-relay reset-password"
