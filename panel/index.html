@@ -1,0 +1,1242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>VPS 静态 ISP 分流面板</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{
+  --bg:#f1f5f9;--card:#ffffff;--soft:#f8fafc;--fg:#0f172a;--mute:#64748b;--line:#e2e8f0;
+  --accent:#2563eb;--accent-h:#1d4ed8;--accent-bg:rgba(37,99,235,.10);
+  --ok:#16a34a;--ok-bg:rgba(22,163,74,.12);
+  --bad:#dc2626;--bad-bg:rgba(220,38,38,.12);
+  --warn:#d97706;--warn-bg:rgba(217,119,6,.13);
+  --code:#f1f5f9;--shadow:0 1px 2px rgba(15,23,42,.05);--glass:rgba(255,255,255,.86);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0b0f17;--card:#131926;--soft:#1a2234;--fg:#e2e8f0;--mute:#94a3b8;--line:#243045;
+    --accent:#60a5fa;--accent-h:#3b82f6;--accent-bg:rgba(96,165,250,.15);
+    --ok:#4ade80;--ok-bg:rgba(74,222,128,.14);
+    --bad:#f87171;--bad-bg:rgba(248,113,113,.15);
+    --warn:#fbbf24;--warn-bg:rgba(251,191,36,.15);
+    --code:#1b2333;--shadow:0 1px 3px rgba(0,0,0,.3);--glass:rgba(19,25,38,.88);
+  }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+
+/* Top Bar */
+.topbar{
+  position:sticky;top:0;z-index:40;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);
+}
+.topbar-in{
+  max-width:1120px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:12px;justify-content:space-between;
+}
+.brand{display:flex;align-items:center;gap:8px;min-width:0}
+.brand h1{font-size:16px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill-status{
+  display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:2px 8px;border-radius:999px;
+  background:var(--soft);border:1px solid var(--line);white-space:nowrap;
+}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none}
+.top-tabs{display:flex;gap:4px;background:var(--soft);padding:3px;border-radius:10px;border:1px solid var(--line)}
+.top-tabs button{
+  background:transparent;color:var(--mute);border:0;border-radius:7px;padding:6px 13px;font-size:13px;font-weight:500;
+  display:inline-flex;align-items:center;gap:6px;transition:all .15s;cursor:pointer;white-space:nowrap;
+}
+.top-tabs button:hover{color:var(--fg)}
+.top-tabs button.active{background:var(--card);color:var(--accent);box-shadow:var(--shadow);font-weight:600}
+.top-actions{display:flex;gap:6px;flex:none}
+
+/* Layout & Panels */
+.wrap{max-width:1120px;margin:0 auto;padding:16px 16px 32px}
+.pane{display:none;animation:fadeIn .15s ease}
+.pane.active{display:block}
+@keyframes fadeIn{from{opacity:.4;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.kpi{
+  background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow);
+  display:flex;flex-direction:column;gap:4px;min-width:0;
+}
+.kpi.click{cursor:pointer;transition:border-color .15s}
+.kpi.click:hover{border-color:var(--accent)}
+.kpi-label{font-size:12px;color:var(--mute);display:flex;align-items:center;justify-content:space-between}
+.kpi-val{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-sub{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{
+  background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;
+  box-shadow:var(--shadow);min-width:0;display:flex;flex-direction:column;
+}
+.card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.card-hd h2{font-size:15px;margin:0;font-weight:650}
+.card h3{font-size:13px;margin:14px 0 6px;color:var(--mute);font-weight:600;text-transform:none}
+.mute{color:var(--mute);font-size:12px}
+
+/* Segmented Sub-tabs */
+.subbar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  margin-bottom:12px;
+}
+.seg{display:inline-flex;gap:3px;background:var(--card);padding:3px;border-radius:10px;border:1px solid var(--line)}
+.seg button{
+  background:transparent;color:var(--mute);border:0;border-radius:7px;padding:6px 14px;font-size:13px;font-weight:500;cursor:pointer;
+}
+.seg button.active{background:var(--accent-bg);color:var(--accent);font-weight:600}
+.subpane{display:none}
+.subpane.active{display:block}
+
+/* Form Controls */
+button{
+  background:var(--accent);color:#fff;border:0;border-radius:8px;padding:7px 13px;font:inherit;font-size:13px;font-weight:500;
+  cursor:pointer;transition:opacity .15s,background .15s;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+}
+button:hover:not(:disabled){opacity:.92}
+button.ghost{background:transparent;color:var(--fg);border:1px solid var(--line)}
+button.ghost:hover:not(:disabled){border-color:var(--accent);color:var(--accent);opacity:1}
+button.danger{background:transparent;color:var(--bad);border:1px solid var(--line)}
+button.danger:hover:not(:disabled){border-color:var(--bad);background:var(--bad-bg);opacity:1}
+button.sm{padding:5px 10px;font-size:12px;border-radius:7px}
+button:disabled{opacity:.45;cursor:not-allowed}
+
+input,textarea,select{
+  width:100%;background:var(--soft);color:var(--fg);border:1px solid var(--line);border-radius:8px;
+  padding:8px 10px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;transition:border-color .15s;
+}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent)}
+textarea{min-height:240px;resize:vertical}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.row-end{margin-top:auto;padding-top:12px}
+.fields2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{color:var(--mute);font-size:12px}
+
+/* Badges & Tables */
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap}
+.b-ok{background:var(--ok-bg);color:var(--ok)}
+.b-warn{background:var(--warn-bg);color:var(--warn)}
+.b-bad{background:var(--bad-bg);color:var(--bad)}
+.b-mute{background:var(--soft);color:var(--mute);border:1px solid var(--line)}
+.b-accent{background:var(--accent-bg);color:var(--accent)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+
+table.kv{width:100%;border-collapse:collapse;font-size:13px}
+table.kv td{padding:6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+table.kv tr:last-child td{border-bottom:0}
+table.kv td:first-child{color:var(--mute);width:96px;white-space:nowrap}
+
+/* Node & Preset Cards */
+.node-card{
+  background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;
+  box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;min-width:0;
+}
+.node-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.node-title{font-weight:650;font-size:14px}
+.link-box{
+  word-break:break-all;background:var(--code);padding:7px 9px;border-radius:8px;
+  font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;max-height:60px;overflow:auto;border:1px solid var(--line);
+}
+.qr{display:none;background:#fff;padding:10px;width:max-content;border-radius:10px;margin-top:4px;border:1px solid var(--line)}
+
+.preset-card{
+  background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 14px;
+  box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px;min-width:0;
+}
+.preset-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.preset-name{font-weight:650;font-size:13.5px}
+details summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:4px;user-select:none}
+details summary::-webkit-details-marker{display:none}
+details summary::before{content:"▸";font-size:11px;transition:transform .15s}
+details[open] summary::before{transform:rotate(90deg)}
+
+/* Exit Test Cards */
+.test-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.test-item{
+  background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px;
+  display:flex;flex-direction:column;gap:8px;min-width:0;
+}
+.test-sites{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.site-chip{
+  background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;
+  display:flex;flex-direction:column;gap:2px;min-width:0;
+}
+.site-chip b{font-size:11.5px;color:var(--mute)}
+
+/* Diagnostics & Logs */
+pre.logbox{
+  background:var(--code);border:1px solid var(--line);padding:12px;border-radius:10px;
+  max-height:58vh;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;
+  white-space:pre-wrap;word-break:break-all;margin:0;
+}
+.routed-wrap{max-height:54vh;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:10px}
+table.list{width:100%;border-collapse:collapse;font-size:13px}
+table.list th,table.list td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+table.list th{background:var(--soft);color:var(--mute);font-size:12px;position:sticky;top:0}
+table.list tr:last-child td{border-bottom:0}
+
+/* Reconnect Bar & Toast */
+#reconnBar{
+  position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:90;display:none;
+  background:var(--card);color:var(--fg);border:1px solid var(--accent);border-radius:999px;
+  padding:8px 16px;box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:13px;font-weight:500;
+  align-items:center;gap:9px;max-width:92vw;
+}
+.spin{
+  width:14px;height:14px;border:2px solid var(--accent-bg);border-top-color:var(--accent);
+  border-radius:50%;animation:sp .75s linear infinite;flex:none;
+}
+@keyframes sp{to{transform:rotate(360deg)}}
+#toast{
+  position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--fg);color:var(--bg);
+  padding:9px 15px;border-radius:10px;display:none;max-width:92vw;z-index:99;font-size:13px;
+  box-shadow:0 8px 24px rgba(0,0,0,.22);text-align:center;
+}
+
+/* Login Screen */
+#login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+#login[hidden],#app[hidden]{display:none}
+.login-box{width:100%;max-width:360px}
+
+/* Mobile Bottom Nav */
+.bnav{display:none}
+.icon{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+@media (max-width:860px){
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .test-grid{grid-template-columns:1fr}
+}
+@media (max-width:768px){
+  .top-tabs{display:none}
+  .grid-2,.fields2{grid-template-columns:1fr}
+  .wrap{padding:12px 12px calc(76px + env(safe-area-inset-bottom))}
+  .topbar-in{padding:10px 12px}
+  input,textarea,select{font-size:16px}
+  textarea{min-height:180px}
+  .bnav{
+    display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:50;
+    background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));
+  }
+  .bnav button{
+    background:transparent;color:var(--mute);border:0;border-radius:8px;padding:4px 2px;
+    flex-direction:column;gap:2px;font-size:11px;font-weight:500;
+  }
+  .bnav button .icon{width:19px;height:19px}
+  .bnav button.active{color:var(--accent);font-weight:650}
+  #toast{bottom:calc(74px + env(safe-area-inset-bottom))}
+  #reconnBar{top:56px}
+}
+</style>
+</head>
+<body>
+
+<div id="login" hidden>
+  <div class="card login-box">
+    <div class="card-hd"><h2>VPS 静态 ISP 分流面板</h2></div>
+    <p class="mute" style="margin:0 0 12px">请输入管理面板密码登录</p>
+    <input id="pw" type="password" placeholder="面板密码" autocomplete="current-password">
+    <div class="row"><button id="loginBtn" style="flex:1">登录</button></div>
+    <div id="loginErr" class="bad" style="font-size:12px;margin-top:8px"></div>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="topbar-in">
+      <div class="brand">
+        <h1 id="title">静态 ISP 分流面板</h1>
+        <span id="hdrStatus" class="pill-status"><span class="dot" style="background:var(--mute)"></span>加载中</span>
+      </div>
+      <nav class="top-tabs" id="topTabs">
+        <button data-tab="overview" class="active">概览</button>
+        <button data-tab="nodes">节点</button>
+        <button data-tab="rules">分流</button>
+        <button data-tab="tools">测速诊断</button>
+        <button data-tab="system">系统</button>
+      </nav>
+      <div class="top-actions">
+        <button class="ghost sm" id="pwBtn">改密码</button>
+        <button class="ghost sm" id="logoutBtn">退出</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="reconnBar"><span class="spin"></span><span id="reconnTxt">正在等待自动重连并静默校验...</span></div>
+
+  <main class="wrap">
+    <!-- TAB 1: 概览与 SOCKS5 -->
+    <section class="pane active" id="tab-overview">
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">sing-box 服务</div>
+          <div class="kpi-val" id="kpiSvc">-</div>
+          <div class="kpi-sub" id="kpiIp">-</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">SOCKS5 静态 ISP</div>
+          <div class="kpi-val" id="kpiIsp">-</div>
+          <div class="kpi-sub" id="kpiLat">-</div>
+        </div>
+        <div class="kpi click" data-go="rules">
+          <div class="kpi-label">智能分流规则 <span>→</span></div>
+          <div class="kpi-val" id="kpiRules">-</div>
+          <div class="kpi-sub">YouTube 强制本机直连</div>
+        </div>
+        <div class="kpi click" data-go="system">
+          <div class="kpi-label">HTTPS 证书 <span>→</span></div>
+          <div class="kpi-val" id="kpiCert">-</div>
+          <div class="kpi-sub" id="kpiCertSub">-</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-hd">
+            <h2>本机与出口状态</h2>
+            <button class="ghost sm" id="refreshBtn">刷新</button>
+          </div>
+          <table class="kv" id="aStatus"></table>
+          <h3>SOCKS5 静态 ISP 出口</h3>
+          <table class="kv" id="ispStatus"></table>
+          <div class="row row-end">
+            <button class="ghost" id="restartBtn">重新生成配置并重启</button>
+            <button class="ghost" data-go="tools">去出口测速 →</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-hd">
+            <h2>SOCKS5 静态 ISP 代理参数</h2>
+            <span class="badge b-accent">仅 SOCKS5</span>
+          </div>
+          <p class="mute" style="margin:0 0 6px">在代理 IP 框直接粘贴 <code>IP:端口:用户:密码</code> 或 <code>socks5://...</code> 可自动拆分。保存时如代理瞬断会自动等待重连并静默校验。</p>
+          <div class="fields2">
+            <div class="field">
+              <label for="ispHost">代理 IP 地址</label>
+              <input id="ispHost" placeholder="1.2.3.4 或直接粘贴四段式">
+            </div>
+            <div class="field">
+              <label for="ispPort">SOCKS5 端口</label>
+              <input id="ispPort" placeholder="如 50101">
+            </div>
+          </div>
+          <div class="fields2">
+            <div class="field">
+              <label for="ispUser">用户名（白名单可留空）</label>
+              <input id="ispUser" placeholder="静态 ISP 用户名">
+            </div>
+            <div class="field">
+              <label for="ispPass">密码</label>
+              <input id="ispPass" type="password" placeholder="静态 ISP 密码">
+            </div>
+          </div>
+          <p class="mute" style="margin:8px 0 0">提示：Proxy-Seller 等服务商通常首端口（如 <code>50100</code>）为 HTTP，次端口（如 <code>50101</code>）才是 SOCKS5。</p>
+          <div id="ispWarn" class="warn" style="font-size:12px;margin-top:8px;display:none;background:var(--warn-bg);padding:8px 10px;border-radius:8px"></div>
+          <div class="row row-end">
+            <button id="ispSave">保存并生效</button>
+            <button class="ghost" id="ispCheckBtn" type="button">校验握手</button>
+            <button class="ghost" id="ispClear" type="button">清空表单</button>
+            <button class="danger" id="ispRemove" type="button">停用代理</button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- TAB 2: 节点 -->
+    <section class="pane" id="tab-nodes">
+      <div class="subbar">
+        <div class="mute">导入 v2rayN / Shadowrocket / HomeProxy。日常主力推荐使用 <b>节点 3</b> 或 <b>节点 4</b>（AI 走静态 ISP，YouTube 与日常走本机直连）。</div>
+      </div>
+      <div class="grid-2" id="nodes"></div>
+    </section>
+
+    <!-- TAB 3: 分流规则 -->
+    <section class="pane" id="tab-rules">
+      <div class="subbar">
+        <div class="seg" id="rulesSubTabs">
+          <button data-sub="presets" class="active">一键预设</button>
+          <button data-sub="custom">自定义域名</button>
+        </div>
+        <div class="row" style="margin:0;flex:1;justify-content:flex-end;min-width:240px">
+          <input id="matchIn" placeholder="输入域名/网址，实时查询分流去向" style="max-width:280px">
+          <span id="matchOut" style="font-size:12px"></span>
+        </div>
+      </div>
+
+      <div class="subpane active" id="sub-presets">
+        <div class="card" style="margin-bottom:12px;padding:12px 14px">
+          <div class="row" style="margin:0;justify-content:space-between">
+            <span class="mute">默认已启用全部 AI 相关网站走 SOCKS5 静态 ISP；<b>YouTube 已内置强制本机直连</b>，无需也无法通过此处代理。修改几秒内热生效。</span>
+            <button class="ghost sm" id="rulesResetDefault">恢复默认 AI 规则</button>
+          </div>
+        </div>
+        <div class="grid-2" id="presets"></div>
+      </div>
+
+      <div class="subpane" id="sub-custom">
+        <div class="card">
+          <div class="card-hd">
+            <h2>自定义分流域名（走 SOCKS5 静态 ISP）</h2>
+            <span class="mute">每行一条，保存后几秒内自动生效</span>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="suffix">域名后缀（自动包含所有子域名，如 openai.com）</label>
+              <textarea id="suffix"></textarea>
+            </div>
+            <div class="field">
+              <label for="keyword">关键词（域名包含该字符即匹配）</label>
+              <textarea id="keyword"></textarea>
+            </div>
+          </div>
+          <div class="row">
+            <button id="rulesSave">保存规则</button>
+            <button class="ghost" id="rulesResetDefault2">恢复默认 AI 规则</button>
+            <button class="danger" id="rulesClear">清空全部规则</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: 测速、诊断与日志 -->
+    <section class="pane" id="tab-tools">
+      <div class="subbar">
+        <div class="seg" id="toolsSubTabs">
+          <button data-sub="exittest" class="active">出口实测</button>
+          <button data-sub="diag">分流诊断</button>
+          <button data-sub="logs">运行日志</button>
+        </div>
+      </div>
+
+      <div class="subpane active" id="sub-exittest">
+        <div class="card">
+          <div class="card-hd"><h2>出口连通性实测（从本机发起）</h2></div>
+          <p class="mute" style="margin:0">「强制走 SOCKS5」应显示静态住宅 ISP 与宽带运营商；「智能分流」中 AI 网站和 IP 检测走静态 ISP，YouTube 走本机直连。返回 <code>HTTP 200 / 204 / 403</code> 均代表链路已连通。</p>
+          <div class="row">
+            <button data-via="smart">实测智能分流（推荐）</button>
+            <button class="ghost" data-via="isp">强制走 SOCKS5 静态 ISP</button>
+            <button class="ghost" data-via="direct">本机直连</button>
+          </div>
+          <div class="test-grid" id="testOut">
+            <div class="mute" style="grid-column:1/-1;padding:12px 0">点击上方按钮开始测试。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="subpane" id="sub-diag">
+        <div class="card">
+          <div class="card-hd">
+            <h2>分流诊断：查看各域名实际出口</h2>
+            <span id="dbgState" class="badge b-mute">未开启</span>
+          </div>
+          <p class="mute" style="margin:0">开启后会重启一次 sing-box（自动等待重连），在客户端访问出问题的网站后点「刷新记录」即可排查。用完记得关闭以减少日志写入。</p>
+          <div class="row">
+            <button id="dbgOn">开启诊断</button>
+            <button class="ghost" id="dbgOff">关闭诊断</button>
+            <button class="ghost" id="routedBtn">刷新记录</button>
+            <input id="routedFilter" placeholder="筛选域名..." style="max-width:220px;margin-left:auto">
+          </div>
+          <div class="routed-wrap">
+            <table class="list" id="routed">
+              <tbody><tr><td class="mute">点击「刷新记录」查看最近访问的域名与出口。</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="subpane" id="sub-logs">
+        <div class="card">
+          <div class="card-hd">
+            <h2>sing-box 运行日志（最近 200 行）</h2>
+            <div class="row" style="margin:0">
+              <button class="ghost sm" id="logsBtn">刷新日志</button>
+              <button class="ghost sm" id="logsCopy">复制</button>
+            </div>
+          </div>
+          <pre class="logbox" id="logs">点击「刷新日志」加载...</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: 系统与证书 -->
+    <section class="pane" id="tab-system">
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-hd"><h2>域名与 HTTPS 证书</h2></div>
+          <p class="mute" style="margin:0 0 8px">绑定域名并申请 Let's Encrypt 正式证书以消除浏览器“不安全”提示（Cloudflare 请关闭小黄云改为「仅 DNS」，放行并确保 TCP 80 空闲）。</p>
+          <table class="kv" id="certInfo"></table>
+          <div class="field" style="margin-top:10px">
+            <label for="domainIn">绑定域名</label>
+            <input id="domainIn" placeholder="例如 lighter.loifo.top">
+          </div>
+          <div id="certMsg" class="mute" style="margin-top:8px"></div>
+          <div class="row row-end">
+            <button id="domainApply">申请 / 更新正式证书</button>
+            <button class="ghost" id="domainForce">强制重新签发</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-hd"><h2>定时重启 VPS</h2></div>
+          <p class="mute" style="margin:0 0 8px">每天按服务器时区自动重启，所有节点、规则、SOCKS5 参数和证书均持久化保留；开机约 30 秒后自动自检并恢复服务。</p>
+          <table class="kv" id="rebootInfo"></table>
+          <div class="row" style="margin-top:12px">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+              <input type="checkbox" id="rbEnabled" style="width:auto"> 每天自动重启
+            </label>
+            <input type="time" id="rbTime" value="04:00" style="width:auto;min-width:110px">
+          </div>
+          <div class="row row-end">
+            <button id="rbSave">保存定时设置</button>
+            <button class="danger" id="rbNow">立即重启 VPS</button>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bnav" id="bottomTabs">
+    <button data-tab="overview" class="active">
+      <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span>概览</span>
+    </button>
+    <button data-tab="nodes">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9l7.4-3.8M8.3 13.1l7.4 3.8"/></svg>
+      <span>节点</span>
+    </button>
+    <button data-tab="rules">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/><circle cx="18" cy="12" r="2"/></svg>
+      <span>分流</span>
+    </button>
+    <button data-tab="tools">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+      <span>测速</span>
+    </button>
+    <button data-tab="system">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>系统</span>
+    </button>
+  </nav>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let state = null;
+let routedCache = [];
+const testResults = {};
+let reconnecting = false;
+
+function toast(msg, ms = 3000) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.style.display = "block";
+  clearTimeout(t._h);
+  t._h = setTimeout(() => { t.style.display = "none"; }, ms);
+}
+
+function setReconnBar(msg) {
+  const bar = $("#reconnBar");
+  if (msg) {
+    $("#reconnTxt").textContent = msg;
+    bar.style.display = "inline-flex";
+  } else {
+    bar.style.display = "none";
+  }
+}
+
+function isNetworkError(e) {
+  if (!e) return false;
+  if (e.name === "AbortError" || e.name === "TypeError") return true;
+  return /failed to fetch|networkerror|load failed|network request failed|fetch/i.test(String(e.message || ""));
+}
+
+async function api(path, body, timeoutMs = 0) {
+  const opts = body === undefined ? {cache: "no-store"} : {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body),
+    cache: "no-store",
+  };
+  let timer = null;
+  if (timeoutMs > 0 && window.AbortController) {
+    const ac = new AbortController();
+    opts.signal = ac.signal;
+    timer = setTimeout(() => ac.abort(), timeoutMs);
+  }
+  try {
+    const r = await fetch("api/" + path, opts);
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) { showLogin(); throw new Error("未登录"); }
+    if (!r.ok) {
+      const err = new Error(j.error || ("HTTP " + r.status));
+      err.httpStatus = r.status;
+      throw err;
+    }
+    return j;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function waitForReconnect(label, maxMs = 28000) {
+  reconnecting = true;
+  const start = Date.now();
+  let attempt = 0;
+  setReconnBar(label || "代理重启中，等待自动重连...");
+  try {
+    await sleep(1200);
+    while (Date.now() - start < maxMs) {
+      attempt++;
+      setReconnBar(`${label || "等待代理重连"}（第 ${attempt} 次探测...）`);
+      try {
+        const s = await api("status", undefined, 3500);
+        if (s && s.a) return s;
+      } catch (e) {
+        if (e.message === "未登录") throw e;
+      }
+      await sleep(1200);
+    }
+    throw new Error("等待重连超时，请稍后手动刷新页面确认结果");
+  } finally {
+    reconnecting = false;
+    setReconnBar(null);
+  }
+}
+
+/* 对会触发 sb-relay 重启的接口：直连时正常返回；若因代理重启断连则自动等待重连并静默校验结果 */
+async function apiWithReconnect(path, body, {waitMsg, verify}) {
+  try {
+    return await api(path, body);
+  } catch (e) {
+    if (!isNetworkError(e)) throw e;
+    await waitForReconnect(waitMsg || "服务正在重启，等待自动重连");
+    setReconnBar("已重连，正在静默校验结果...");
+    try {
+      return await verify();
+    } finally {
+      setReconnBar(null);
+    }
+  }
+}
+
+async function busy(btn, fn) {
+  btn.disabled = true;
+  try { await fn(); }
+  catch (e) { toast(e.message, 5000); }
+  finally { btn.disabled = false; }
+}
+
+/* Tab & Sub-tab Switching */
+function switchTab(tab) {
+  if (!$(`#tab-${tab}`)) tab = "overview";
+  $$(".pane").forEach(p => p.classList.toggle("active", p.id === `tab-${tab}`));
+  $$("#topTabs button, #bottomTabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  try { sessionStorage.setItem("vr_tab", tab); } catch {}
+  if (tab === "system") refreshReboot().catch(() => {});
+  window.scrollTo({top: 0, behavior: "instant"});
+}
+
+function switchSub(groupSel, subId) {
+  const grp = $(groupSel);
+  if (!grp) return;
+  grp.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.sub === subId));
+  const pane = grp.closest(".pane");
+  pane.querySelectorAll(".subpane").forEach(p => p.classList.toggle("active", p.id === `sub-${subId}`));
+}
+
+$("#topTabs").onclick = e => { const b = e.target.closest("button[data-tab]"); if (b) switchTab(b.dataset.tab); };
+$("#bottomTabs").onclick = e => { const b = e.target.closest("button[data-tab]"); if (b) switchTab(b.dataset.tab); };
+$("#rulesSubTabs").onclick = e => { const b = e.target.closest("button[data-sub]"); if (b) switchSub("#rulesSubTabs", b.dataset.sub); };
+$("#toolsSubTabs").onclick = e => { const b = e.target.closest("button[data-sub]"); if (b) switchSub("#toolsSubTabs", b.dataset.sub); };
+document.addEventListener("click", e => {
+  const go = e.target.closest("[data-go]");
+  if (go) switchTab(go.dataset.go);
+});
+
+function showLogin() { $("#app").hidden = true; $("#login").hidden = false; $("#pw").focus(); }
+
+async function login() {
+  $("#loginErr").textContent = "";
+  try {
+    await api("login", {password: $("#pw").value});
+    $("#pw").value = "";
+    await boot();
+  } catch (e) {
+    $("#loginErr").textContent = e.message;
+  }
+}
+
+const NODES = [
+  ["smart", "节点 3 · 智能分流 VLESS Reality", "智能分流", "b-accent", "推荐主力 · TCP · AI 走静态 ISP，YouTube 与其余本机直连"],
+  ["smart_hy2", "节点 4 · 智能分流 Hysteria2", "智能分流", "b-accent", "推荐主力 · UDP · 分流规则同节点 3，弱网加速"],
+  ["hy2", "节点 1 · Hysteria2", "本机直连", "b-mute", "UDP 协议 · 全部走本机直连，适合高速看视频"],
+  ["vless", "节点 2 · VLESS Reality", "本机直连", "b-mute", "TCP 协议 · 全部走本机直连，稳定抗干扰"],
+];
+
+function renderNodes() {
+  $("#nodes").innerHTML = NODES.map(([k, name, tag, badgeCls, desc]) => `
+    <div class="node-card">
+      <div class="node-top">
+        <span class="node-title">${name}</span>
+        <span class="badge ${badgeCls}">${tag} · 端口 ${state.ports[k]}</span>
+      </div>
+      <div class="mute">${desc}</div>
+      <div class="link-box" id="l-${k}">${esc(state.links[k])}</div>
+      <div class="row" style="margin-top:2px">
+        <button class="sm" data-copy="${k}">复制链接</button>
+        <button class="ghost sm" data-qr="${k}">显示二维码</button>
+      </div>
+      <div class="qr" id="q-${k}"></div>
+    </div>`).join("");
+}
+
+function renderCert(c) {
+  if (!c) return;
+  let statusHtml, kpiTxt, kpiCls;
+  if (c.expired) {
+    statusHtml = `<span class="badge b-bad">已过期，请强制重签</span>`;
+    kpiTxt = "已过期"; kpiCls = "bad";
+  } else if (c.using_domain_cert && !c.self_signed && c.domain_match) {
+    statusHtml = `<span class="badge b-ok">Let's Encrypt 正式有效</span>`;
+    kpiTxt = "正式有效"; kpiCls = "ok";
+  } else if (c.using_domain_cert && !c.domain_match) {
+    statusHtml = `<span class="badge b-bad">证书与域名不匹配</span>`;
+    kpiTxt = "域名不匹配"; kpiCls = "bad";
+  } else {
+    statusHtml = `<span class="badge b-warn">自签名证书（建议绑域名）</span>`;
+    kpiTxt = "自签名"; kpiCls = "warn";
+  }
+  $("#kpiCert").innerHTML = `<span class="${kpiCls}">${kpiTxt}</span>`;
+  $("#kpiCertSub").textContent = c.domain ? `${c.domain}${c.not_after ? " · " + c.not_after.replace(/ GMT$/, "") : ""}` : "未绑定域名";
+
+  $("#certInfo").innerHTML = `
+    <tr><td>证书状态</td><td>${statusHtml}</td></tr>
+    <tr><td>绑定域名</td><td>${c.domain ? `<b>${esc(c.domain)}</b>` : '<span class="mute">未绑定</span>'}</td></tr>
+    <tr><td>面板地址</td><td style="word-break:break-all"><a href="${esc(c.panel_url)}">${esc(c.panel_url)}</a></td></tr>
+    <tr><td>签发机构</td><td>${esc(c.issuer || "-")}</td></tr>
+    <tr><td>到期时间</td><td>${esc(c.not_after || "-")}</td></tr>`;
+  if (!$("#domainIn").value && c.domain) {
+    $("#domainIn").value = c.domain;
+  } else if (!$("#domainIn").value && !/^\d+(\.\d+){3}$/.test(location.hostname) && !location.hostname.includes(":")) {
+    $("#domainIn").value = location.hostname;
+  }
+}
+
+const PRESET_BADGE = {on: ["已启用", "b-ok"], partial: ["部分启用", "b-warn"], off: ["未启用", "b-mute"]};
+
+function renderPresets() {
+  if (!state.presets) {
+    $("#presets").innerHTML = `<div class="card bad">面板后端版本过旧，请运行 <code>systemctl restart vps-relay-panel</code> 后刷新。</div>`;
+    return;
+  }
+  const onCnt = state.presets.filter(p => p.status === "on").length;
+  $("#kpiRules").textContent = `${state.rules.domain_suffix.length} 域名 · ${onCnt}/${state.presets.length} 预设`;
+
+  $("#presets").innerHTML = state.presets.map(p => `
+    <div class="preset-card">
+      <div class="preset-head">
+        <span class="preset-name">${esc(p.name)}</span>
+        <span class="badge ${PRESET_BADGE[p.status][1]}">${PRESET_BADGE[p.status][0]}</span>
+      </div>
+      <div class="mute">${esc(p.desc)}</div>
+      <details>
+        <summary class="mute">包含 ${p.domains.length} 个域名</summary>
+        <div class="link-box" style="margin-top:6px;max-height:120px">${esc(p.domains.join("\n"))}</div>
+      </details>
+      <div class="row" style="margin-top:auto;padding-top:4px">
+        <button class="sm" data-preset="${esc(p.id)}" data-act="add"${p.status === "on" ? " disabled" : ""}>一键添加</button>
+        <button class="ghost sm" data-preset="${esc(p.id)}" data-act="remove"${p.status === "off" ? " disabled" : ""}>一键移除</button>
+      </div>
+    </div>`).join("");
+}
+
+function rulesDirty() {
+  const lines = id => $(id).value.split("\n").map(x => x.trim()).filter(Boolean).join("\n");
+  return lines("#suffix") !== state.rules.domain_suffix.join("\n") || lines("#keyword") !== state.rules.domain_keyword.join("\n");
+}
+
+function renderRules() {
+  renderPresets();
+  $("#suffix").value = state.rules.domain_suffix.join("\n");
+  $("#keyword").value = state.rules.domain_keyword.join("\n");
+}
+
+function fmtUptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  if (d) return `${d} 天 ${h} 小时`;
+  if (h) return `${h} 小时 ${m} 分钟`;
+  return `${m} 分钟`;
+}
+
+function renderStatusData(s) {
+  if (s.cert) renderCert(s.cert);
+  const a = s.a || {};
+  const running = !!a.service;
+  $("#hdrStatus").innerHTML = `<span class="dot" style="background:var(--${running ? "ok" : "bad"})"></span>${running ? "运行中" : "未运行"}`;
+  $("#kpiSvc").innerHTML = `<span class="${running ? "ok" : "bad"}">${running ? "运行中" : "未运行"}</span>`;
+  $("#kpiIp").textContent = `${state.server_ip} · ${a.uptime ? fmtUptime(a.uptime) : "-"}`;
+
+  $("#aStatus").innerHTML = `
+    <tr><td>sing-box</td><td><span class="dot" style="background:var(--${running ? "ok" : "bad"})"></span><b>${running ? "运行中" : "未运行"}</b></td></tr>
+    <tr><td>本机 IP</td><td>${esc(state.server_ip)}</td></tr>
+    <tr><td>系统负载</td><td>${esc((a.load || []).join(" / ") || "-")}</td></tr>
+    <tr><td>内存占用</td><td>${a.mem_used ?? "?"} / ${a.mem_total ?? "?"} MB</td></tr>
+    <tr><td>已运行时长</td><td>${a.uptime ? fmtUptime(a.uptime) : "?"}</td></tr>`;
+
+  const isp = s.isp;
+  if (!isp || !isp.configured) {
+    $("#kpiIsp").innerHTML = `<span class="warn">未配置</span>`;
+    $("#kpiLat").textContent = "全部走本机直连";
+    $("#ispStatus").innerHTML = `<tr><td>当前状态</td><td><span class="warn">未设置，智能分流节点目前全部从本机直连</span></td></tr>`;
+    return;
+  }
+  const ok = (isp.latency || []).filter(x => x !== null);
+  const avg = ok.length ? (ok.reduce((p, c) => p + c, 0) / ok.length).toFixed(1) : null;
+  $("#kpiIsp").innerHTML = ok.length
+    ? `<span class="${ok.length === isp.latency.length ? "ok" : "warn"}">${avg} ms</span>`
+    : `<span class="bad">连不上</span>`;
+  $("#kpiLat").textContent = `${isp.server}:${isp.port}`;
+  const lat = ok.length
+    ? `<span class="${ok.length === isp.latency.length ? "ok" : "warn"}">${ok.map(x => x + " ms").join(" / ")}</span>${ok.length < isp.latency.length ? " (有丢包)" : ""}`
+    : `<span class="bad">连接超时 / 不可达</span>`;
+  $("#ispStatus").innerHTML = `
+    <tr><td>协议类型</td><td>${esc(isp.type)} ${isp.has_auth ? '<span class="badge b-ok">账密认证</span>' : '<span class="badge b-mute">无账密</span>'}</td></tr>
+    <tr><td>代理地址</td><td><b>${esc(isp.server)}:${isp.port}</b></td></tr>
+    <tr><td>本机→ISP延迟</td><td>${lat}</td></tr>`;
+}
+
+async function refreshStatus() {
+  const s = await api("status");
+  renderStatusData(s);
+}
+
+function matches(host) {
+  host = host.trim().toLowerCase().replace(/^https?:\/\//, "").split(/[\/:?#]/)[0];
+  if (!host) return "";
+  const yt = (state.youtube_direct || []).find(x => host === x || host.endsWith("." + x));
+  if (yt) return `<span class="badge b-ok">本机直连（YouTube 强制直连）</span>`;
+  const suf = $("#suffix").value.split("\n").map(x => x.trim().toLowerCase()).filter(Boolean);
+  const kw = $("#keyword").value.split("\n").map(x => x.trim().toLowerCase()).filter(Boolean);
+  const s = suf.find(x => host === x || host.endsWith("." + x));
+  if (s) return `<span class="badge b-accent">走 SOCKS5 静态 ISP（后缀 ${esc(s)}）</span>`;
+  const k = kw.find(x => host.includes(x));
+  if (k) return `<span class="badge b-accent">走 SOCKS5 静态 ISP（关键词 ${esc(k)}）</span>`;
+  return `<span class="badge b-mute">本机直连</span>`;
+}
+
+function fmtSiteChip(label, r) {
+  if (!r) return `<div class="site-chip"><b>${label}</b><span>-</span></div>`;
+  if (r.error) return `<div class="site-chip"><b>${label}</b><span class="bad" title="${esc(r.error)}">失败</span></div>`;
+  const ok = r.status === 200 || r.status === 204 || r.status === 403;
+  const note = r.status === 403 ? " 盾牌" : "";
+  return `<div class="site-chip"><b>${label}</b><span class="${ok ? "ok" : "warn"}">HTTP ${r.status}${note} · ${r.ms}ms</span></div>`;
+}
+
+function renderTestCards() {
+  const order = [["smart", "智能分流"], ["isp", "强制走 SOCKS5 静态 ISP"], ["direct", "本机直连"]];
+  const entries = order.filter(([k]) => testResults[k]);
+  if (!entries.length) return;
+  $("#testOut").innerHTML = entries.map(([via, title]) => {
+    const r = testResults[via];
+    const loc = [r.country, r.region, r.city].filter(Boolean).join(" · ");
+    const ipHtml = r.ip
+      ? `<div><b style="font-size:14px">${esc(r.ip)}</b></div><div class="mute">${esc(loc)} ${r.org ? "· " + esc(r.org) : ""} ${r.timezone ? "· " + esc(r.timezone) : ""}</div>`
+      : `<div class="bad" style="font-size:12px">${esc(r.ip_error || "查询失败")}</div>`;
+    return `
+      <div class="test-item">
+        <div class="preset-head"><b>${title}</b><span class="mute">${esc(r._at || "")}</span></div>
+        ${ipHtml}
+        <div class="test-sites">
+          ${fmtSiteChip("Claude", r.claude)}
+          ${fmtSiteChip("ChatGPT", r.chatgpt)}
+          ${fmtSiteChip("Gemini", r.gemini)}
+          ${fmtSiteChip("YouTube", r.youtube)}
+        </div>
+      </div>`;
+  }).join("");
+}
+
+async function runTest(via, btn) {
+  await busy(btn, async () => {
+    const r = await api("test", {via});
+    r._at = new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
+    testResults[via] = r;
+    renderTestCards();
+  });
+}
+
+function syncIspFields() {
+  if (!state.upstream) {
+    $("#ispHost").value = "";
+    $("#ispPort").value = "";
+    $("#ispUser").value = "";
+    $("#ispPass").placeholder = "静态 ISP 密码";
+    return;
+  }
+  $("#ispHost").value = state.upstream.server || "";
+  $("#ispPort").value = state.upstream.port || "";
+  $("#ispUser").value = state.upstream.username || "";
+  $("#ispPass").placeholder = (state.upstream.has_password || state.upstream.username)
+    ? "已保存（留空则沿用原密码）" : "静态 ISP 密码";
+}
+
+function tryAutoSplitIsp(val) {
+  const raw = val.trim();
+  const mScheme = raw.match(/^(socks5h?|socks):\/\/(?:([^:@]+)(?::([^@]*))?@)?([^:/]+):(\d+)/i);
+  if (mScheme) {
+    $("#ispHost").value = mScheme[4];
+    $("#ispPort").value = mScheme[5];
+    if (mScheme[2]) $("#ispUser").value = decodeURIComponent(mScheme[2]);
+    if (mScheme[3]) $("#ispPass").value = decodeURIComponent(mScheme[3]);
+    toast("已自动拆分 SOCKS5 参数");
+    return;
+  }
+  if (/^[a-z0-9+.-]+:\/\//i.test(raw)) {
+    toast("仅支持 SOCKS5 静态 ISP（socks5:// 或 IP:端口:用户:密码）", 4000);
+    return;
+  }
+  const parts = raw.split(":");
+  if (parts.length === 4 && /^\d+$/.test(parts[1])) {
+    $("#ispHost").value = parts[0].trim();
+    $("#ispPort").value = parts[1].trim();
+    $("#ispUser").value = parts[2].trim();
+    $("#ispPass").value = parts[3].trim();
+    toast("已自动拆分 IP:端口:用户:密码");
+  }
+}
+
+function buildLinkFromFields() {
+  const host = $("#ispHost").value.trim();
+  const port = $("#ispPort").value.trim();
+  if (!host || !port) throw new Error("请填写 SOCKS5 静态 ISP 的代理 IP 和端口");
+  const user = encodeURIComponent($("#ispUser").value.trim());
+  const pass = encodeURIComponent($("#ispPass").value.trim());
+  const auth = user ? (pass ? `${user}:${pass}@` : `${user}@`) : "";
+  return {
+    link: `socks5://${auth}${host}:${port}`,
+    host,
+    port: Number(port),
+    username: $("#ispUser").value.trim(),
+  };
+}
+
+function showIspWarn(msg) {
+  const box = $("#ispWarn");
+  if (msg) { box.textContent = msg; box.style.display = "block"; }
+  else { box.textContent = ""; box.style.display = "none"; }
+}
+
+function renderRoutedTable() {
+  const q = ($("#routedFilter").value || "").trim().toLowerCase();
+  const rows = q ? routedCache.filter(x => x.host.toLowerCase().includes(q) || x.via.toLowerCase().includes(q)) : routedCache;
+  $("#routed").innerHTML = rows.length
+    ? `<thead><tr><th style="width:96px">出口</th><th>域名</th><th style="width:72px">次数</th></tr></thead><tbody>` +
+      rows.map(x => `<tr><td><span class="badge ${x.via !== "本机直连" ? "b-accent" : "b-mute"}">${esc(x.via)}</span></td><td style="word-break:break-all">${esc(x.host)}</td><td>${x.count}</td></tr>`).join("") + `</tbody>`
+    : `<tbody><tr><td class="mute">${routedCache.length ? "没有匹配的域名" : "没有记录。请确认已开启诊断，且刚用过智能分流节点。"}</td></tr></tbody>`;
+}
+
+function dbgLabel(on) {
+  const el = $("#dbgState");
+  el.textContent = on ? "诊断已开启" : "未开启";
+  el.className = "badge " + (on ? "b-warn" : "b-mute");
+}
+
+async function applyDomain(btn, force) {
+  const domain = $("#domainIn").value.trim();
+  if (!domain) { toast("请输入域名"); return; }
+  $("#certMsg").className = "mute";
+  $("#certMsg").textContent = "正在申请 Let's Encrypt 证书，通常需要 10~30 秒，请稍候...";
+  await busy(btn, async () => {
+    try {
+      const r = await apiWithReconnect("domain", {domain, force}, {
+        waitMsg: "证书安装重启中，等待自动重连",
+        verify: async () => {
+          const st = await api("state");
+          if (st.cert && st.cert.domain === domain && st.cert.using_domain_cert && !st.cert.expired) {
+            return {
+              ok: true,
+              message: "正式证书已申请并生效，请使用域名地址访问面板（并重新导入 Hysteria2 节点）",
+              cert: st.cert,
+              links: st.links,
+            };
+          }
+          throw new Error("已重连但证书尚未生效，请查看域名解析与 80 端口状态");
+        },
+      });
+      state.cert = r.cert;
+      state.links = r.links;
+      renderCert(r.cert);
+      renderNodes();
+      $("#certMsg").className = "ok";
+      $("#certMsg").innerHTML = `${esc(r.message)}：<a href="${esc(r.cert.panel_url)}">${esc(r.cert.panel_url)}</a>`;
+      toast("正式证书已生效", 5000);
+    } catch (e) {
+      $("#certMsg").className = "bad";
+      $("#certMsg").textContent = e.message;
+      throw e;
+    }
+  });
+}
+
+async function refreshReboot() {
+  const r = await api("reboot");
+  $("#rbEnabled").checked = r.enabled;
+  $("#rbTime").value = r.time;
+  const bc = r.boot_check;
+  const bcTxt = !bc ? `<span class="mute">暂无记录（开机约 30 秒后自检）</span>`
+    : (bc.ok ? `<span class="ok">正常${bc.restarted ? "（已自动重启恢复）" : ""}</span>` : `<span class="bad">未恢复，请查日志</span>`) + ` <span class="mute">${esc(bc.at)}</span>`;
+  $("#rebootInfo").innerHTML = `
+    <tr><td>服务器时间</td><td>${esc(r.now)} ${esc(r.tz)}</td></tr>
+    <tr><td>本次开机</td><td>${esc(r.booted_at || "?")}</td></tr>
+    <tr><td>定时状态</td><td>${r.enabled ? `<span class="badge b-ok">已开启</span> 每天 ${esc(r.time)}<div class="mute">下次：${esc(r.next || "?")}</div>${r.timer_active === false ? '<span class="bad">定时器未运行</span>' : ""}` : '<span class="badge b-mute">未开启</span>'}</td></tr>
+    <tr><td>开机自检</td><td>${bcTxt}</td></tr>`;
+}
+
+async function boot() {
+  state = await api("state");
+  $("#login").hidden = true;
+  $("#app").hidden = false;
+  $("#title").textContent = state.name + " · 静态 ISP";
+  dbgLabel(state.debug_log);
+  syncIspFields();
+  renderCert(state.cert);
+  renderNodes();
+  renderRules();
+  const savedTab = (() => { try { return sessionStorage.getItem("vr_tab"); } catch { return null; } })();
+  if (savedTab) switchTab(savedTab);
+  refreshStatus().catch(e => toast(e.message));
+  refreshReboot().catch(() => {});
+}
+
+/* Event Bindings */
+$("#loginBtn").onclick = login;
+$("#pw").onkeydown = e => { if (e.key === "Enter") login(); };
+$("#logoutBtn").onclick = async () => { await api("logout", {}); showLogin(); };
+$("#pwBtn").onclick = async () => {
+  const old = prompt("原密码"); if (old === null) return;
+  const nw = prompt("新密码（至少 8 位）"); if (nw === null) return;
+  try { await api("password", {old, new: nw}); toast("密码已修改，请重新登录"); showLogin(); }
+  catch (e) { toast(e.message, 5000); }
+};
+$("#refreshBtn").onclick = e => busy(e.target, async () => { await refreshStatus(); toast("状态已刷新", 1600); });
+$("#domainApply").onclick = e => applyDomain(e.target, false);
+$("#domainForce").onclick = e => applyDomain(e.target, true);
+
+$("#nodes").onclick = async e => {
+  const c = e.target.dataset.copy, q = e.target.dataset.qr;
+  if (c) {
+    try { await navigator.clipboard.writeText(state.links[c]); toast("节点链接已复制"); }
+    catch {
+      const r = document.createRange();
+      r.selectNodeContents($("#l-" + c));
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      toast("已选中链接，请手动复制");
+    }
+  }
+  if (q) {
+    const box = $("#q-" + q);
+    if (box.style.display === "block") { box.style.display = "none"; e.target.textContent = "显示二维码"; return; }
+    box.innerHTML = "";
+    box.style.display = "block";
+    e.target.textContent = "隐藏二维码";
+    if (window.QRCode) new QRCode(box, {text: state.links[q], width: 184, height: 184, correctLevel: QRCode.CorrectLevel.L});
+    else box.textContent = "二维码库加载失败，请复制链接";
+  }
+};
+
+$("#ispHost").oninput = e => tryAutoSplitIsp(e.target.value);
+
+$("#ispSave").onclick = e => busy(e.target, async () => {
+  const passVal = $("#ispPass").value.trim();
+  const parsed = buildLinkFromFields();
+  const r = await apiWithReconnect("upstream", {link: parsed.link, keep_password: passVal === ""}, {
+    waitMsg: "正在重启代理以应用 SOCKS5，等待自动重连",
+    verify: async () => {
+      const st = await api("state");
+      const okSaved = st.upstream && st.upstream.server === parsed.host && Number(st.upstream.port) === parsed.port && (st.upstream.username || "") === parsed.username;
+      if (!okSaved) throw new Error("已重连，但未检测到新配置生效，请检查参数后重试");
+      return await api("upstream/check", {});
+    },
+  });
+  if (r.warn) { showIspWarn(r.message); toast(r.message, 7000); }
+  else { showIspWarn(""); toast(r.message || "配置已保存并生效，SOCKS5 握手正常"); }
+  $("#ispPass").value = "";
+  state = await api("state");
+  syncIspFields();
+  await refreshStatus();
+});
+
+$("#ispCheckBtn").onclick = e => busy(e.target, async () => {
+  const r = await api("upstream/check", {});
+  if (r.warn) { showIspWarn(r.message); toast(r.message, 6000); }
+  else { showIspWarn(""); toast(r.message); }
+  await refreshStatus();
+});
+
+$("#ispClear").onclick = () => {
+  $("#ispHost").value = "";
+  $("#ispPort").value = "";
+  $("#ispUser").value = "";
+  $("#ispPass").value = "";
+  $("#ispPass").placeholder = "静态 ISP 密码";
+  showIspWarn("");
+};
+
+$("#ispRemove").onclick = e => {
+  if (!confirm("停用并清除当前 SOCKS5 静态 ISP 配置？停用后所有流量均走本机直连。")) return;
+  busy(e.target, async () => {
+    const r = await apiWithReconnect("upstream", {clear: true}, {
+      waitMsg: "正在停用静态 ISP，等待自动重连",
+      verify: async () => {
+        const st = await api("state");
+        if (st.upstream) throw new Error("已重连，但代理尚未停用，请重试");
+        return {ok: true, message: "已移除 SOCKS5 静态 ISP 配置，当前全部走本机直连"};
+      },
+    });
+    showIspWarn("");
+    toast(r.message);
+    state = await api("state");
+    syncIspFields();
+    await refreshStatus();
+  });
+};
+
+$("#restartBtn").onclick = e => {
+  if (!confirm("重新生成配置并重启 sing-box？连接会短暂中断 1~2 秒。")) return;
+  busy(e.target, async () => {
+    const r = await apiWithReconnect("restart", {}, {
+      waitMsg: "sing-box 重启中，等待自动重连",
+      verify: async () => {
+        const s = await api("status");
+        if (s.a && s.a.service) return {ok: true, message: "配置已重新生成并生效"};
+        throw new Error("已重连，但 sing-box 未运行，请查看运行日志");
+      },
+    });
+    toast(r.message);
+    await refreshStatus();
+  });
+};
+
+$("#rulesSave").onclick = e => busy(e.target, async () => {
+  const lines = id => $(id).value.split("\n").map(x => x.trim()).filter(Boolean);
+  const r = await api("rules", {domain_suffix: lines("#suffix"), domain_keyword: lines("#keyword")});
+  state.rules = r.rules; state.presets = r.presets;
+  renderRules();
+  toast("规则已保存，几秒内热生效");
+});
+
+$("#presets").onclick = e => {
+  const b = e.target.closest("button[data-preset]");
+  if (!b || b.disabled) return;
+  if (rulesDirty() && !confirm("自定义域名文本框有未保存的修改，继续会覆盖这些修改，确定？")) return;
+  busy(b, async () => {
+    const r = await api("preset", {id: b.dataset.preset, action: b.dataset.act});
+    state.rules = r.rules; state.presets = r.presets;
+    renderRules();
+    toast(b.dataset.act === "add" ? "已添加，几秒内生效" : "已移除，几秒内生效");
+  });
+};
+
+async function resetDefaultRules(btn) {
+  if (!confirm("恢复默认 AI 规则？全部 AI 网站走 SOCKS5 静态 ISP，YouTube 仍走本机直连。")) return;
+  await busy(btn, async () => {
+    const r = await api("rules/reset", {});
+    state.rules = r.rules; state.presets = r.presets;
+    renderRules();
+    toast("已恢复默认全部 AI 规则");
+  });
+}
+$("#rulesResetDefault").onclick = e => resetDefaultRules(e.target);
+$("#rulesResetDefault2").onclick = e => resetDefaultRules(e.target);
+
+$("#rulesClear").onclick = e => {
+  if (!confirm("清空全部规则？智能分流节点将全部走本机直连。")) return;
+  busy(e.target, async () => {
+    const r = await api("rules/clear", {});
+    state.rules = r.rules; state.presets = r.presets;
+    renderRules();
+    toast("已清空全部规则");
+  });
+};
+
+$("#matchIn").oninput = () => { $("#matchOut").innerHTML = matches($("#matchIn").value); };
+$$("button[data-via]").forEach(b => { b.onclick = () => runTest(b.dataset.via, b); });
+
+async function setDebug(on, btn) {
+  await busy(btn, async () => {
+    const r = await apiWithReconnect("debug", {on}, {
+      waitMsg: (on ? "正在开启诊断并重启" : "正在关闭诊断并重启") + "，等待自动重连",
+      verify: async () => {
+        const st = await api("state");
+        if (Boolean(st.debug_log) === on) return {ok: true, debug_log: st.debug_log};
+        throw new Error("已重连，但诊断状态未切换，请重试");
+      },
+    });
+    dbgLabel(r.debug_log);
+    toast(on ? "诊断已开启" : "诊断已关闭");
+  });
+}
+$("#dbgOn").onclick = e => setDebug(true, e.target);
+$("#dbgOff").onclick = e => setDebug(false, e.target);
+
+$("#routedBtn").onclick = e => busy(e.target, async () => {
+  const r = await api("routed");
+  dbgLabel(r.debug_log);
+  routedCache = r.rows || [];
+  renderRoutedTable();
+});
+$("#routedFilter").oninput = renderRoutedTable;
+
+$("#logsBtn").onclick = e => busy(e.target, async () => {
+  const r = await api("logs");
+  $("#logs").textContent = r.logs || "（无日志）";
+});
+$("#logsCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("#logs").textContent); toast("日志已复制"); }
+  catch { toast("复制失败，请手动选中复制"); }
+};
+
+$("#rbSave").onclick = e => busy(e.target, async () => {
+  await api("reboot", {enabled: $("#rbEnabled").checked, time: $("#rbTime").value});
+  await refreshReboot();
+  toast("定时重启已保存");
+});
+
+$("#rbNow").onclick = e => {
+  if (!confirm("现在重启整台 VPS？所有节点将中断 1~2 分钟，面板也会暂时断开。")) return;
+  busy(e.target, async () => {
+    const r = await api("reboot-now", {confirm: "reboot"});
+    toast(r.message, 8000);
+    try {
+      await sleep(8000);
+      await waitForReconnect("VPS 重启中，等待恢复连接", 120000);
+      await boot();
+      toast("VPS 已重启恢复", 4000);
+    } catch {
+      toast("重启耗时较长，请稍后手动刷新页面", 6000);
+    }
+  });
+};
+
+boot().catch(() => showLogin());
+setInterval(() => {
+  if (!$("#app").hidden && !reconnecting) refreshStatus().catch(() => {});
+}, 30000);
+</script>
+</body>
+</html>
