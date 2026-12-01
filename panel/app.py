@@ -41,26 +41,91 @@ SINGBOX = os.path.join(OPT, "bin", "sing-box")
 INDEX_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
 SERVICE = "sb-relay"
 
-# YouTube 强制走本机直连，绝不经过 SOCKS5 静态 ISP 代理
+# YouTube 强制走本机直连，绝不经过 SOCKS5 静态 ISP 代理（路由优先级高于 AI 分流规则）
 YOUTUBE_DIRECT_DOMAINS = [
     "youtube.com",
     "youtu.be",
     "googlevideo.com",
     "ytimg.com",
-    "yt3.ggpht.com",
     "yt.be",
     "youtube-nocookie.com",
+    "youtubekids.com",
+    "youtubeeducation.com",
+    "yt3.ggpht.com",
+    "yt4.ggpht.com",
+    "yt3.googleusercontent.com",
     "youtubei.googleapis.com",
+    "youtube.googleapis.com",
+    "wide-youtube.l.google.com",
+    "youtube-ui.l.google.com",
+    "ytstatic.l.google.com",
 ]
 
-GEMINI_DOMAINS = [
+# 默认全部 AI 及关联鉴权 / 支付 / IP 检测 / 美区 Apple ID 完整域名（不再按 AI 分类）
+DEFAULT_SUFFIXES = list(dict.fromkeys([
+    # Claude / Anthropic
+    "claude.ai",
+    "claude.com",
+    "anthropic.com",
+    "claudeusercontent.com",
+    "clau.de",
+    "claude.site",
+    # ChatGPT / OpenAI
+    "openai.com",
+    "chatgpt.com",
+    "chat.com",
+    "ai.com",
+    "oaistatic.com",
+    "oaiusercontent.com",
+    "sora.com",
+    "openaiapi-site.azureedge.net",
+    "openaicom.imgix.net",
+    "openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net",
+    "openaicomproductionae4b.blob.core.windows.net",
+    "production-openaicom-storage.azureedge.net",
+    "livekit.cloud",
+    "identrust.com",
+    # 登录鉴权 / 开关 / 盾牌 / 支付
+    "statsigapi.net",
+    "statsig.com",
+    "featuregates.org",
+    "challenges.cloudflare.com",
+    "hcaptcha.com",
+    "auth0.com",
+    "arkoselabs.com",
+    "funcaptcha.com",
+    "recaptcha.net",
+    "stripe.com",
+    "stripecdn.com",
+    "stripe.network",
+    # 接码 / IP 纯净度检测
+    "textverified.com",
+    "ipinfo.io",
+    "scamalytics.com",
+    "browserleaks.com",
+    "ipify.org",
+    "whoer.net",
+    "ipleak.net",
+    "ping0.cc",
+    # 美区 Apple ID 注册与登录
+    "apple.com",
+    "icloud.com",
+    "mzstatic.com",
+    "cdn-apple.com",
+    "apple-cloudkit.com",
+    "icloud-content.com",
+    "aaplimg.com",
+    # Gemini / Google AI / Antigravity / AI Studio / IDX / Google 基础鉴权
     "gemini.google.com",
     "gemini.google",
     "bard.google.com",
     "aistudio.google.com",
     "makersuite.google.com",
+    "ai.studio",
     "ai.google.dev",
     "ai.google",
+    "google.ai",
+    "google.dev",
     "generativelanguage.googleapis.com",
     "proactivebackend-pa.googleapis.com",
     "robinfrontend-pa.googleapis.com",
@@ -85,172 +150,56 @@ GEMINI_DOMAINS = [
     "idx.google.com",
     "idx.dev",
     "firebase.studio",
-]
-
-CHATGPT_DOMAINS = [
-    "openai.com",
-    "chatgpt.com",
-    "chat.com",
-    "ai.com",
-    "oaistatic.com",
-    "oaiusercontent.com",
-    "sora.com",
-    "openaiapi-site.azureedge.net",
-    "openaicom.imgix.net",
-    "auth0.com",
-    "statsigapi.net",
-    "statsig.com",
-    "featuregates.org",
-    "arkoselabs.com",
-    "challenges.cloudflare.com",
-    "stripe.com",
-    "stripecdn.com",
-]
-
-CLAUDE_DOMAINS = [
-    "claude.ai",
-    "claude.com",
-    "anthropic.com",
-    "claudeusercontent.com",
-    "clau.de",
-    "statsigapi.net",
-    "statsig.com",
-    "featuregates.org",
-    "challenges.cloudflare.com",
-    "hcaptcha.com",
-    "stripe.com",
-    "stripecdn.com",
-]
-
-VERIFY_IP_DOMAINS = [
-    "textverified.com",
-    "ipinfo.io",
-    "scamalytics.com",
-    "browserleaks.com",
-]
-
-APPLE_ID_DOMAINS = [
-    "apple.com",
-    "icloud.com",
-    "mzstatic.com",
-]
-
-CLAUDE_GPT_ALL = list(dict.fromkeys(CLAUDE_DOMAINS + CHATGPT_DOMAINS + VERIFY_IP_DOMAINS + APPLE_ID_DOMAINS))
-
-META_AI_DOMAINS = [
+    "cloudworkstations.dev",
+    "usercontent.goog",
+    "antigravity.google",
+    "codeassist.google",
+    "colab.google",
+    "g.co",
+    "pki.goog",
+    "google.com",
+    "googleapis.com",
+    "clients6.google.com",
+    "gstatic.com",
+    "googleusercontent.com",
+    "withgoogle.com",
+    "waa-pa.clients6.google.com",
+    "signaler-pa.clients6.google.com",
+    "jnn-pa.googleapis.com",
+    "cloudaicompanion-pa.googleapis.com",
+    "cloudcode-pa.googleapis.com",
+    "daily-cloudcode-pa.googleapis.com",
+    "accounts.google.com",
+    "oauth2.googleapis.com",
+    "www.google.com",
+    "ogs.google.com",
+    "fonts.gstatic.com",
+    "www.gstatic.com",
+    "lh3.googleusercontent.com",
+    # Meta AI
     "meta.ai",
     "meta.com",
     "ai.meta.com",
     "llama.com",
     "metademolab.com",
     "fbaipublicfiles.com",
-]
-
-META_ALL_DOMAINS = [
-    "facebook.com",
-    "fb.com",
-    "fb.me",
-    "fb.watch",
-    "fb.gg",
-    "fbcdn.net",
-    "facebook.net",
-    "fbsbx.com",
-    "fbpigeon.com",
-    "fbworkmail.com",
-    "messenger.com",
-    "m.me",
-    "accountkit.com",
-    "atdmt.com",
-    "freebasics.com",
-    "internet.org",
-    "instagram.com",
-    "cdninstagram.com",
-    "ig.me",
-    "igcdn.com",
-    "igsonar.com",
-    "igtv.com",
-    "threads.net",
-    "threads.com",
-    "whatsapp.com",
-    "whatsapp.net",
-    "wa.me",
-    "whatsappbrand.com",
-    "meta.com",
-    "meta.ai",
-    "oculus.com",
-    "oculuscdn.com",
-]
-
-GROK_DOMAINS = [
+    "static.xx.fbcdn.net",
+    # Grok / xAI
     "grok.com",
     "x.ai",
     "xai.com",
-    "challenges.cloudflare.com",
-    "stripe.com",
-    "stripecdn.com",
-]
-
-X_ALL_DOMAINS = [
-    "x.com",
-    "twitter.com",
-    "twimg.com",
-    "t.co",
-    "twttr.com",
-    "twttr.net",
-    "tweetdeck.com",
-    "periscope.tv",
-    "pscp.tv",
-    "vine.co",
-    "ads-twitter.com",
-    "cms-twdigitalassets.com",
-]
-
-# 默认全部 AI 相关网站走 SOCKS5 静态 ISP（不含 YouTube 及高流量社交全站）
-DEFAULT_SUFFIXES = list(dict.fromkeys(
-    CLAUDE_GPT_ALL
-    + GEMINI_DOMAINS
-    + META_AI_DOMAINS
-    + GROK_DOMAINS
-))
+    # 其他主流 AI
+    "perplexity.ai",
+    "pplx.ai",
+    "poe.com",
+    "cursor.sh",
+    "cursor.com",
+    "cursorapi.com",
+    "copilot.microsoft.com",
+    "mistral.ai",
+]))
 DEFAULT_KEYWORDS = []
-
-# 一键预设：每组是一批完整域名后缀，面板里可以一键添加或删除
-PRESETS = [
-    {"id": "claude_gpt", "name": "Claude + ChatGPT 完整套装（默认已启用）",
-     "desc": "一键覆盖 Claude、ChatGPT 网页与 App、Auth0/Arkose 登录鉴权、CF/hCaptcha 盾牌、Stripe 支付、接码/IP 纯净度检测及美区 Apple ID 注册",
-     "suffix": CLAUDE_GPT_ALL},
-    {"id": "gemini", "name": "Gemini / Google AI（默认已启用）",
-     "desc": "完整覆盖 Gemini、AI Studio、NotebookLM、DeepMind、Google Labs、Jules、Opal、IDX 等（YouTube 强制本机直连）",
-     "suffix": GEMINI_DOMAINS},
-    {"id": "chatgpt", "name": "ChatGPT / OpenAI（默认已启用）",
-     "desc": "完整覆盖 ChatGPT 网页与 App、OpenAI API、Sora、Auth0/Arkose 登录验证、Statsig 开关及 Stripe 支付",
-     "suffix": CHATGPT_DOMAINS},
-    {"id": "claude", "name": "Claude / Anthropic（默认已启用）",
-     "desc": "完整覆盖 Claude 网页、桌面版与 App、Anthropic API、Artifacts 沙盒、CF/hCaptcha 验证及 Stripe 支付",
-     "suffix": CLAUDE_DOMAINS},
-    {"id": "meta", "name": "Meta AI（默认已启用）",
-     "desc": "完整覆盖 meta.ai 网页版、Meta 账号鉴权、Llama 官网及模型资源（不含 FB/IG 视频流）",
-     "suffix": META_AI_DOMAINS},
-    {"id": "meta_all", "name": "Facebook / Instagram / WhatsApp 全站（可选）",
-     "desc": "完整覆盖 Meta 旗下全部网站、短链（wa.me/ig.me/m.me/fb.watch）与 CDN（含视频，流量较大，默认不启用）",
-     "suffix": META_ALL_DOMAINS},
-    {"id": "grok", "name": "Grok / xAI（默认已启用）",
-     "desc": "完整覆盖 grok.com 独立站、xAI 控制台与 API、CF 验证及 SuperGrok 支付",
-     "suffix": GROK_DOMAINS},
-    {"id": "x_all", "name": "X (Twitter) 全站（可选）",
-     "desc": "完整覆盖 X 网页与 App、图片视频 CDN、t.co 短链、TweetDeck 及 Spaces 语音直播（流量较大，默认不启用）",
-     "suffix": X_ALL_DOMAINS},
-]
-
-
-def preset_status(state):
-    have = set(state["rules"]["domain_suffix"])
-    out = []
-    for p in PRESETS:
-        n = sum(1 for d in p["suffix"] if d in have)
-        status = "on" if n == len(p["suffix"]) else ("partial" if n else "off")
-        out.append({"id": p["id"], "name": p["name"], "desc": p["desc"], "domains": p["suffix"], "status": status})
-    return out
+RULES_VERSION = 2
 
 
 lock = threading.Lock()
@@ -281,8 +230,8 @@ def load_state():
         # 已取消 B 机代理及其他非 SOCKS5 协议，清理旧的不兼容配置
         state["upstream"] = None
         changed = True
-    if not state.get("ai_default_migrated"):
-        # 旧版本升级时一次性补齐默认全部 AI 网站规则，同时剔除可能误加的 YouTube 域名
+    if state.get("rules_version", 0) < RULES_VERSION:
+        # 升级时自动补齐最新全量 AI 域名（保留自定义域名，同时剔除可能误加的 YouTube 域名）
         rules = state.setdefault("rules", {"domain_suffix": [], "domain_keyword": []})
         yt_set = set(YOUTUBE_DIRECT_DOMAINS)
         cur = [d for d in rules.get("domain_suffix", []) if d not in yt_set]
@@ -291,6 +240,7 @@ def load_state():
                 cur.append(d)
         rules["domain_suffix"] = cur
         state["ai_default_migrated"] = True
+        state["rules_version"] = RULES_VERSION
         changed = True
         rules_changed = True
     if changed:
@@ -1124,7 +1074,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "domain": state.get("domain"),
                 "cert": cert_info(state),
                 "rules": state["rules"],
-                "presets": preset_status(state),
                 "youtube_direct": YOUTUBE_DIRECT_DOMAINS,
                 "upstream": {
                     "server": up["outbound"]["server"],
@@ -1197,22 +1146,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     backup(RULES)
                     save_state(state)
                     write_rules(state)
-                self._send(200, {"ok": True, "rules": state["rules"], "presets": preset_status(state)})
-            elif sub == "/api/preset":
-                preset = next((p for p in PRESETS if p["id"] == data.get("id")), None)
-                if preset is None or data.get("action") not in ("add", "remove"):
-                    raise ValueError("参数错误")
-                with lock:
-                    state = load_state()
-                    cur = state["rules"]["domain_suffix"]
-                    if data["action"] == "add":
-                        state["rules"]["domain_suffix"] = cur + [d for d in preset["suffix"] if d not in cur]
-                    else:
-                        state["rules"]["domain_suffix"] = [d for d in cur if d not in preset["suffix"]]
-                    backup(RULES)
-                    save_state(state)
-                    write_rules(state)
-                self._send(200, {"ok": True, "rules": state["rules"], "presets": preset_status(state)})
+                self._send(200, {"ok": True, "rules": state["rules"]})
             elif sub == "/api/rules/reset":
                 with lock:
                     state = load_state()
@@ -1220,10 +1154,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "domain_suffix": list(DEFAULT_SUFFIXES),
                         "domain_keyword": list(DEFAULT_KEYWORDS),
                     }
+                    state["rules_version"] = RULES_VERSION
                     backup(RULES)
                     save_state(state)
                     write_rules(state)
-                self._send(200, {"ok": True, "rules": state["rules"], "presets": preset_status(state)})
+                self._send(200, {"ok": True, "rules": state["rules"]})
             elif sub == "/api/rules/clear":
                 with lock:
                     state = load_state()
@@ -1231,7 +1166,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     backup(RULES)
                     save_state(state)
                     write_rules(state)
-                self._send(200, {"ok": True, "rules": state["rules"], "presets": preset_status(state)})
+                self._send(200, {"ok": True, "rules": state["rules"]})
             elif sub == "/api/upstream":
                 with lock:
                     state = load_state()
@@ -1473,6 +1408,7 @@ def cmd_init():
         "probe": {"isp": pick_port("", used), "smart": pick_port("", used)},
         "rules": {"domain_suffix": list(DEFAULT_SUFFIXES), "domain_keyword": list(DEFAULT_KEYWORDS)},
         "ai_default_migrated": True,
+        "rules_version": RULES_VERSION,
         "upstream": None,
     }
     self_signed("hy2", "www.bing.com")
@@ -1562,6 +1498,7 @@ def main():
             "domain_keyword": list(DEFAULT_KEYWORDS),
         }
         state["ai_default_migrated"] = True
+        state["rules_version"] = RULES_VERSION
         backup(RULES)
         save_state(state)
         write_rules(state)

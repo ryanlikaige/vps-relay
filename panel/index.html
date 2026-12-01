@@ -360,48 +360,43 @@ table.list tr:last-child td{border-bottom:0}
 
     <!-- TAB 3: 分流规则 -->
     <section class="pane" id="tab-rules">
-      <div class="subbar">
-        <div class="seg" id="rulesSubTabs">
-          <button data-sub="presets" class="active">一键预设</button>
-          <button data-sub="custom">自定义域名</button>
-        </div>
-        <div class="row" style="margin:0;flex:1;justify-content:flex-end;min-width:240px">
-          <input id="matchIn" placeholder="输入域名/网址，实时查询分流去向" style="max-width:280px">
-          <span id="matchOut" style="font-size:12px"></span>
+      <div class="card" style="margin-bottom:12px;padding:12px 14px">
+        <div class="row" style="margin:0;justify-content:space-between;gap:10px">
+          <div style="min-width:0;flex:1">
+            <div style="font-size:13px;font-weight:600;margin-bottom:2px">默认全量 AI 域名走 SOCKS5 静态 ISP（不区分 AI 分类）</div>
+            <div class="mute">已默认添加全部主流 AI（Claude、ChatGPT、Gemini / Google AI / Antigravity、Meta AI、Grok、Perplexity、Cursor、Poe 等）及鉴权/支付/IP 检测/美区 Apple ID 完整域名；<b>YouTube 已内置强制本机直连</b>。</div>
+            <details style="margin-top:6px">
+              <summary class="mute">查看内置 YouTube 强制直连域名（优先级最高）</summary>
+              <div class="link-box" id="ytDirectList" style="margin-top:6px;max-height:96px"></div>
+            </details>
+          </div>
+          <div class="row" style="margin:0;flex:none">
+            <input id="matchIn" placeholder="输入域名/网址，实时查询去向" style="width:240px;max-width:100%">
+            <span id="matchOut" style="font-size:12px"></span>
+          </div>
         </div>
       </div>
 
-      <div class="subpane active" id="sub-presets">
-        <div class="card" style="margin-bottom:12px;padding:12px 14px">
-          <div class="row" style="margin:0;justify-content:space-between">
-            <span class="mute">默认已启用全部 AI 相关网站走 SOCKS5 静态 ISP；<b>YouTube 已内置强制本机直连</b>，无需也无法通过此处代理。修改几秒内热生效。</span>
-            <button class="ghost sm" id="rulesResetDefault">恢复默认 AI 规则</button>
+      <div class="card">
+        <div class="card-hd">
+          <h2>走 SOCKS5 静态 ISP 的域名列表</h2>
+          <span class="badge b-accent" id="rulesCount">0 个域名</span>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="suffix">域名后缀（每行一条，自动匹配所有子域名）</label>
+            <textarea id="suffix" style="min-height:320px"></textarea>
+          </div>
+          <div class="field">
+            <label for="keyword">关键词（每行一条，域名包含即匹配）</label>
+            <textarea id="keyword" style="min-height:320px"></textarea>
           </div>
         </div>
-        <div class="grid-2" id="presets"></div>
-      </div>
-
-      <div class="subpane" id="sub-custom">
-        <div class="card">
-          <div class="card-hd">
-            <h2>自定义分流域名（走 SOCKS5 静态 ISP）</h2>
-            <span class="mute">每行一条，保存后几秒内自动生效</span>
-          </div>
-          <div class="grid-2">
-            <div class="field">
-              <label for="suffix">域名后缀（自动包含所有子域名，如 openai.com）</label>
-              <textarea id="suffix"></textarea>
-            </div>
-            <div class="field">
-              <label for="keyword">关键词（域名包含该字符即匹配）</label>
-              <textarea id="keyword"></textarea>
-            </div>
-          </div>
-          <div class="row">
-            <button id="rulesSave">保存规则</button>
-            <button class="ghost" id="rulesResetDefault2">恢复默认 AI 规则</button>
-            <button class="danger" id="rulesClear">清空全部规则</button>
-          </div>
+        <div class="row">
+          <button id="rulesSave">保存规则（热生效）</button>
+          <button class="ghost" id="rulesResetDefault">恢复默认全部 AI 域名</button>
+          <button class="danger" id="rulesClear">清空全部规则</button>
+          <span class="mute" style="margin-left:auto">保存后几秒内自动生效，无需重启</span>
         </div>
       </div>
     </section>
@@ -660,7 +655,6 @@ function switchSub(groupSel, subId) {
 
 $("#topTabs").onclick = e => { const b = e.target.closest("button[data-tab]"); if (b) switchTab(b.dataset.tab); };
 $("#bottomTabs").onclick = e => { const b = e.target.closest("button[data-tab]"); if (b) switchTab(b.dataset.tab); };
-$("#rulesSubTabs").onclick = e => { const b = e.target.closest("button[data-sub]"); if (b) switchSub("#rulesSubTabs", b.dataset.sub); };
 $("#toolsSubTabs").onclick = e => { const b = e.target.closest("button[data-sub]"); if (b) switchSub("#toolsSubTabs", b.dataset.sub); };
 document.addEventListener("click", e => {
   const go = e.target.closest("[data-go]");
@@ -736,41 +730,12 @@ function renderCert(c) {
   }
 }
 
-const PRESET_BADGE = {on: ["已启用", "b-ok"], partial: ["部分启用", "b-warn"], off: ["未启用", "b-mute"]};
-
-function renderPresets() {
-  if (!state.presets) {
-    $("#presets").innerHTML = `<div class="card bad">面板后端版本过旧，请运行 <code>systemctl restart vps-relay-panel</code> 后刷新。</div>`;
-    return;
-  }
-  const onCnt = state.presets.filter(p => p.status === "on").length;
-  $("#kpiRules").textContent = `${state.rules.domain_suffix.length} 域名 · ${onCnt}/${state.presets.length} 预设`;
-
-  $("#presets").innerHTML = state.presets.map(p => `
-    <div class="preset-card">
-      <div class="preset-head">
-        <span class="preset-name">${esc(p.name)}</span>
-        <span class="badge ${PRESET_BADGE[p.status][1]}">${PRESET_BADGE[p.status][0]}</span>
-      </div>
-      <div class="mute">${esc(p.desc)}</div>
-      <details>
-        <summary class="mute">包含 ${p.domains.length} 个域名</summary>
-        <div class="link-box" style="margin-top:6px;max-height:120px">${esc(p.domains.join("\n"))}</div>
-      </details>
-      <div class="row" style="margin-top:auto;padding-top:4px">
-        <button class="sm" data-preset="${esc(p.id)}" data-act="add"${p.status === "on" ? " disabled" : ""}>一键添加</button>
-        <button class="ghost sm" data-preset="${esc(p.id)}" data-act="remove"${p.status === "off" ? " disabled" : ""}>一键移除</button>
-      </div>
-    </div>`).join("");
-}
-
-function rulesDirty() {
-  const lines = id => $(id).value.split("\n").map(x => x.trim()).filter(Boolean).join("\n");
-  return lines("#suffix") !== state.rules.domain_suffix.join("\n") || lines("#keyword") !== state.rules.domain_keyword.join("\n");
-}
-
 function renderRules() {
-  renderPresets();
+  const sufCnt = state.rules.domain_suffix.length;
+  const kwCnt = state.rules.domain_keyword.length;
+  $("#kpiRules").textContent = `${sufCnt} 个分流域名`;
+  $("#rulesCount").textContent = kwCnt ? `${sufCnt} 后缀 · ${kwCnt} 关键词` : `${sufCnt} 个域名后缀`;
+  $("#ytDirectList").textContent = (state.youtube_direct || []).join("\n");
   $("#suffix").value = state.rules.domain_suffix.join("\n");
   $("#keyword").value = state.rules.domain_keyword.join("\n");
 }
@@ -1135,40 +1100,26 @@ $("#restartBtn").onclick = e => {
 $("#rulesSave").onclick = e => busy(e.target, async () => {
   const lines = id => $(id).value.split("\n").map(x => x.trim()).filter(Boolean);
   const r = await api("rules", {domain_suffix: lines("#suffix"), domain_keyword: lines("#keyword")});
-  state.rules = r.rules; state.presets = r.presets;
+  state.rules = r.rules;
   renderRules();
   toast("规则已保存，几秒内热生效");
 });
 
-$("#presets").onclick = e => {
-  const b = e.target.closest("button[data-preset]");
-  if (!b || b.disabled) return;
-  if (rulesDirty() && !confirm("自定义域名文本框有未保存的修改，继续会覆盖这些修改，确定？")) return;
-  busy(b, async () => {
-    const r = await api("preset", {id: b.dataset.preset, action: b.dataset.act});
-    state.rules = r.rules; state.presets = r.presets;
+$("#rulesResetDefault").onclick = e => {
+  if (!confirm("恢复默认全部 AI 域名？所有 AI 与关联鉴权/支付/Apple ID 域名将走 SOCKS5 静态 ISP，YouTube 仍走本机直连。")) return;
+  busy(e.target, async () => {
+    const r = await api("rules/reset", {});
+    state.rules = r.rules;
     renderRules();
-    toast(b.dataset.act === "add" ? "已添加，几秒内生效" : "已移除，几秒内生效");
+    toast("已恢复默认全部 AI 域名");
   });
 };
-
-async function resetDefaultRules(btn) {
-  if (!confirm("恢复默认 AI 规则？全部 AI 网站走 SOCKS5 静态 ISP，YouTube 仍走本机直连。")) return;
-  await busy(btn, async () => {
-    const r = await api("rules/reset", {});
-    state.rules = r.rules; state.presets = r.presets;
-    renderRules();
-    toast("已恢复默认全部 AI 规则");
-  });
-}
-$("#rulesResetDefault").onclick = e => resetDefaultRules(e.target);
-$("#rulesResetDefault2").onclick = e => resetDefaultRules(e.target);
 
 $("#rulesClear").onclick = e => {
   if (!confirm("清空全部规则？智能分流节点将全部走本机直连。")) return;
   busy(e.target, async () => {
     const r = await api("rules/clear", {});
-    state.rules = r.rules; state.presets = r.presets;
+    state.rules = r.rules;
     renderRules();
     toast("已清空全部规则");
   });
