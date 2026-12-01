@@ -1,3 +1,82 @@
+# vps-relay v6 更新说明（YouTube 权益/地区验证走静态 ISP，视频流强制本机直连）
+
+## 一、核心改动
+
+1. **YouTube 控制面与视频流量彻底分离**：
+   - **走 SOCKS5 静态 ISP（极小流量，解决会员后台播放/免广告/地区权益失效）**：将 YouTube API、网页、账号、订阅与支付地区验证域名全部加入默认分流规则（`DEFAULT_SUFFIXES`），并且命中规则的 UDP 443（QUIC）会自动阻断，确保 YouTube App / 浏览器稳定回落到 TCP 走静态 ISP。
+   - **强制走本机直连（最高路由优先级，节省 95%+ ISP 带宽）**：`YOUTUBE_DIRECT_DOMAINS` 收窄为纯视频与媒体 CDN 域名，保证 4K 视频流、封面缩略图与频道头像全部走本机直连并保留 QUIC 加速。
+2. **升级自动迁移（`RULES_VERSION = 3`）**：老版本直接运行 `install.sh` 升级即可自动把新增的 YouTube 权益域名合并进 `rules.json`，同时更新 `config.json` 路由表，无需手动点恢复默认。
+
+---
+
+## 二、本次 YouTube 域名分流明细
+
+### 1. 加入 SOCKS5 静态 ISP 默认代理的 YouTube 权益与地区验证域名
+
+* **你提供的核心域名（已全部纳入）**：
+  `youtubei.googleapis.com`、`youtube.com`（覆盖 `www`/`m`/`music`/`tv`/`studio`/`accounts.youtube.com`）、`youtu.be`、`accounts.google.com`、`oauth2.googleapis.com`、`myaccount.google.com`、`pay.google.com`
+* **排查补齐的关联权益/订阅/计费/客户端控制面域名（均为小流量 API，不含视频流）**：
+  - `youtube.googleapis.com`：YouTube Data API v3 与订阅/账号状态接口（此前在直连列表里，已移入代理）
+  - `yt.be`：YouTube 官方短链跳转与地区判定
+  - `youtube-nocookie.com`：嵌入式播放器控制与地区校验
+  - `youtubekids.com`、`youtubeeducation.com`：YouTube Kids / Edu 控制面（视频流仍走 `googlevideo.com` 直连）
+  - `withyoutube.com`：YouTube Premium 会员权益与资格页面
+  - `payments.google.com`、`payments-pa.googleapis.com`：Google Payments 订阅状态与账单地区校验核心接口
+  - `play.google.com`、`play-fe.googleapis.com`、`android.clients.google.com`：Android / Google TV（如电视盒子）端 YouTube & YouTube Music 会员权益与 Play 计费核验（大体积 APK 下载走 `gvt1.com`，不会经过代理）
+  - *注：`jnn-pa.googleapis.com`（BotGuard / PoToken 播放防风控校验）此前已在默认列表中，继续保留走静态 ISP。*
+
+### 2. 强制走本机直连的 YouTube 大流量媒体域名（不走 SOCKS5）
+
+| 域名 | 流量类型 |
+| --- | --- |
+| `googlevideo.com` | **核心视频与音频流 CDN**（`rr*---sn-*.googlevideo.com` 等，占 95%+ 带宽） |
+| `ytimg.com`、`ytimg.l.google.com` | 视频封面图、进度条预览图、静态媒体 |
+| `yt3.ggpht.com`、`yt4.ggpht.com`、`yt3.googleusercontent.com` | 频道头像、横幅等图片 CDN（优先级高于 `googleusercontent.com`） |
+| `ytstatic.l.google.com` | YouTube 静态资源 CDN（优先级高于 `google.com`） |
+
+---
+
+## 三、部署 / 升级
+
+* **覆盖 GitHub 后一键升级**：
+  ```bash
+  DOMAIN=lighter.loifo.top bash <(curl -fsSL https://raw.githubusercontent.com/ryanlikaige/vps-relay/main/install.sh)
+  ```
+* **本地上传 `vps-relay-v6.zip` 到 `/root/` 后升级**：
+  ```bash
+  python3 -m zipfile -e /root/vps-relay-v6.zip /root/vps-relay && cd /root/vps-relay && DOMAIN=lighter.loifo.top bash install.sh
+  ```
+
+> **生效提示**：升级完成后，手机/电视端 YouTube App 建议彻底划掉后台重新打开一次，刷新本地缓存的会员权益与地区会话；在面板「测速诊断 → 分流诊断」开启诊断后，可实测看到 `youtubei.googleapis.com` 走 `静态ISP`、而 `rr*.googlevideo.com` 走 `本机直连`。
+
+---
+
+# vps-relay v5 更新说明
+
+## v5 修复内容（手机端分流页适配）
+
+1. **修复手机端顶部说明文字被挤压成竖条**：重构分流页顶部为响应式容器（`.rules-top` / `.match-box`），电脑端保持左右排版，手机端（≤768px）自动切换为上下堆叠，查询输入框占满整行宽度。
+2. **修复长域名查询结果撑破屏幕**：允许 `#matchOut` 命中提示标签自动换行并限制最大宽度，同时为页面开启 `overflow-x: clip`（兼容顶部粘性导航），消除手机端横向溢出。
+3. **优化手机端输入框高度与换行展示**：
+   - 移除 `textarea` 内联 `min-height: 320px`，改为响应式高度（手机端域名后缀框 `220px`、关键词框 `110px`，减少手机端滑动距离）。
+   - 为内置 YouTube 强制直连域名列表添加 `white-space: pre-line`，逐行清晰展示。
+   - 同步优化分流页操作按钮区与诊断筛选框在手机端的换行排版。
+
+## 部署 / 升级
+
+* **覆盖 GitHub 后一键升级**：
+  ```bash
+  DOMAIN=lighter.loifo.top bash <(curl -fsSL https://raw.githubusercontent.com/ryanlikaige/vps-relay/main/install.sh)
+  ```
+* **本地上传 `vps-relay-v5.zip` 到 `/root/` 后升级**：
+  ```bash
+  python3 -m zipfile -e /root/vps-relay-v5.zip /root/vps-relay && cd /root/vps-relay && DOMAIN=lighter.loifo.top bash install.sh
+  ```
+
+升级完成后，手机浏览器下拉强刷或清除当前站点缓存即可看到修复后的页面。
+
+---
+
 # vps-relay v4 更新说明
 
 ## 一、核心改动
