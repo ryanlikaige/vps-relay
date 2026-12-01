@@ -26,7 +26,7 @@
   }
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
 a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
 
@@ -76,7 +76,7 @@ a:hover{text-decoration:underline}
   background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;
   box-shadow:var(--shadow);min-width:0;display:flex;flex-direction:column;
 }
-.card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .card-hd h2{font-size:15px;margin:0;font-weight:650}
 .card h3{font-size:13px;margin:14px 0 6px;color:var(--mute);font-weight:600;text-transform:none}
 .mute{color:var(--mute);font-size:12px}
@@ -116,7 +116,7 @@ textarea{min-height:240px;resize:vertical}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .row-end{margin-top:auto;padding-top:12px}
 .fields2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
-.field{display:flex;flex-direction:column;gap:4px}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
 .field label{color:var(--mute);font-size:12px}
 
 /* Badges & Tables */
@@ -209,6 +209,17 @@ table.list tr:last-child td{border-bottom:0}
 .bnav{display:none}
 .icon{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
+/* Rules & Diagnostics Responsive Helpers */
+.rules-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.rules-info{min-width:0;flex:1}
+.match-box{flex:0 0 280px;display:flex;flex-direction:column;gap:6px;min-width:0}
+#matchOut{font-size:12px}
+#matchOut .badge{white-space:normal;word-break:break-all;line-height:1.4;border-radius:8px;padding:4px 8px;max-width:100%}
+.yt-list{white-space:pre-line;margin-top:6px;max-height:120px}
+.ta-suffix,.ta-keyword{min-height:320px}
+.rules-hint{margin-left:auto}
+.diag-filter{max-width:220px;margin-left:auto}
+
 @media (max-width:860px){
   .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .test-grid{grid-template-columns:1fr}
@@ -233,6 +244,16 @@ table.list tr:last-child td{border-bottom:0}
   .bnav button.active{color:var(--accent);font-weight:650}
   #toast{bottom:calc(74px + env(safe-area-inset-bottom))}
   #reconnBar{top:56px}
+  .rules-top{flex-direction:column;align-items:stretch;gap:10px}
+  .match-box{flex:none;width:100%}
+  .ta-suffix{min-height:200px;height:220px}
+  .ta-keyword{min-height:96px;height:110px}
+  .rules-hint{width:100%;margin-left:0}
+  .diag-filter{max-width:100%;margin-left:0;flex:1 1 100%}
+}
+@media (max-width:420px){
+  .brand h1{font-size:15px}
+  .pill-status{font-size:11px;padding:2px 6px}
 }
 </style>
 </head>
@@ -288,7 +309,7 @@ table.list tr:last-child td{border-bottom:0}
         <div class="kpi click" data-go="rules">
           <div class="kpi-label">智能分流规则 <span>→</span></div>
           <div class="kpi-val" id="kpiRules">-</div>
-          <div class="kpi-sub">YouTube 强制本机直连</div>
+          <div class="kpi-sub">YouTube 视频流强制直连</div>
         </div>
         <div class="kpi click" data-go="system">
           <div class="kpi-label">HTTPS 证书 <span>→</span></div>
@@ -353,7 +374,7 @@ table.list tr:last-child td{border-bottom:0}
     <!-- TAB 2: 节点 -->
     <section class="pane" id="tab-nodes">
       <div class="subbar">
-        <div class="mute">导入 v2rayN / Shadowrocket / HomeProxy。日常主力推荐使用 <b>节点 3</b> 或 <b>节点 4</b>（AI 走静态 ISP，YouTube 与日常走本机直连）。</div>
+        <div class="mute">导入 v2rayN / Shadowrocket / HomeProxy。日常主力推荐使用 <b>节点 3</b> 或 <b>节点 4</b>（AI 与 YouTube 权益走静态 ISP，视频流量与日常走本机直连）。</div>
       </div>
       <div class="grid-2" id="nodes"></div>
     </section>
@@ -361,18 +382,18 @@ table.list tr:last-child td{border-bottom:0}
     <!-- TAB 3: 分流规则 -->
     <section class="pane" id="tab-rules">
       <div class="card" style="margin-bottom:12px;padding:12px 14px">
-        <div class="row" style="margin:0;justify-content:space-between;gap:10px">
-          <div style="min-width:0;flex:1">
-            <div style="font-size:13px;font-weight:600;margin-bottom:2px">默认全量 AI 域名走 SOCKS5 静态 ISP（不区分 AI 分类）</div>
-            <div class="mute">已默认添加全部主流 AI（Claude、ChatGPT、Gemini / Google AI / Antigravity、Meta AI、Grok、Perplexity、Cursor、Poe 等）及鉴权/支付/IP 检测/美区 Apple ID 完整域名；<b>YouTube 已内置强制本机直连</b>。</div>
+        <div class="rules-top">
+          <div class="rules-info">
+            <div style="font-size:13.5px;font-weight:600;margin-bottom:3px">默认全量 AI + YouTube 权益域名走 SOCKS5 静态 ISP</div>
+            <div class="mute">已默认内置 Claude、ChatGPT、Gemini / Google AI / Antigravity、Meta AI、Grok、Perplexity、Cursor、Poe、YouTube 权益/地区验证及鉴权/支付/IP 检测/美区 Apple ID 完整域名；<b>YouTube 主要视频/媒体流量（googlevideo.com 等）已内置强制本机直连</b>以节省带宽。</div>
             <details style="margin-top:6px">
-              <summary class="mute">查看内置 YouTube 强制直连域名（优先级最高）</summary>
-              <div class="link-box" id="ytDirectList" style="margin-top:6px;max-height:96px"></div>
+              <summary class="mute">查看内置 YouTube 视频/媒体流量强制直连域名（不走代理，优先级最高）</summary>
+              <div class="link-box yt-list" id="ytDirectList"></div>
             </details>
           </div>
-          <div class="row" style="margin:0;flex:none">
-            <input id="matchIn" placeholder="输入域名/网址，实时查询去向" style="width:240px;max-width:100%">
-            <span id="matchOut" style="font-size:12px"></span>
+          <div class="match-box">
+            <input id="matchIn" placeholder="输入域名/网址，查询分流去向">
+            <div id="matchOut"></div>
           </div>
         </div>
       </div>
@@ -385,18 +406,18 @@ table.list tr:last-child td{border-bottom:0}
         <div class="grid-2">
           <div class="field">
             <label for="suffix">域名后缀（每行一条，自动匹配所有子域名）</label>
-            <textarea id="suffix" style="min-height:320px"></textarea>
+            <textarea id="suffix" class="ta-suffix"></textarea>
           </div>
           <div class="field">
             <label for="keyword">关键词（每行一条，域名包含即匹配）</label>
-            <textarea id="keyword" style="min-height:320px"></textarea>
+            <textarea id="keyword" class="ta-keyword"></textarea>
           </div>
         </div>
         <div class="row">
           <button id="rulesSave">保存规则（热生效）</button>
-          <button class="ghost" id="rulesResetDefault">恢复默认全部 AI 域名</button>
+          <button class="ghost" id="rulesResetDefault">恢复默认全量规则</button>
           <button class="danger" id="rulesClear">清空全部规则</button>
-          <span class="mute" style="margin-left:auto">保存后几秒内自动生效，无需重启</span>
+          <span class="mute rules-hint">保存后几秒内自动生效，无需重启</span>
         </div>
       </div>
     </section>
@@ -414,7 +435,7 @@ table.list tr:last-child td{border-bottom:0}
       <div class="subpane active" id="sub-exittest">
         <div class="card">
           <div class="card-hd"><h2>出口连通性实测（从本机发起）</h2></div>
-          <p class="mute" style="margin:0">「强制走 SOCKS5」应显示静态住宅 ISP 与宽带运营商；「智能分流」中 AI 网站和 IP 检测走静态 ISP，YouTube 走本机直连。返回 <code>HTTP 200 / 204 / 403</code> 均代表链路已连通。</p>
+          <p class="mute" style="margin:0">「强制走 SOCKS5」应显示静态住宅 ISP 与宽带运营商；「智能分流」中 AI 网站、YouTube 权益页和 IP 检测走静态 ISP，YouTube 主要视频流（googlevideo.com）走本机直连。返回 <code>HTTP 200 / 204 / 403</code> 均代表链路已连通。</p>
           <div class="row">
             <button data-via="smart">实测智能分流（推荐）</button>
             <button class="ghost" data-via="isp">强制走 SOCKS5 静态 ISP</button>
@@ -437,7 +458,7 @@ table.list tr:last-child td{border-bottom:0}
             <button id="dbgOn">开启诊断</button>
             <button class="ghost" id="dbgOff">关闭诊断</button>
             <button class="ghost" id="routedBtn">刷新记录</button>
-            <input id="routedFilter" placeholder="筛选域名..." style="max-width:220px;margin-left:auto">
+            <input id="routedFilter" class="diag-filter" placeholder="筛选域名...">
           </div>
           <div class="routed-wrap">
             <table class="list" id="routed">
@@ -675,7 +696,7 @@ async function login() {
 }
 
 const NODES = [
-  ["smart", "节点 3 · 智能分流 VLESS Reality", "智能分流", "b-accent", "推荐主力 · TCP · AI 走静态 ISP，YouTube 与其余本机直连"],
+  ["smart", "节点 3 · 智能分流 VLESS Reality", "智能分流", "b-accent", "推荐主力 · TCP · AI 与 YouTube 权益走静态 ISP，视频流量与其余本机直连"],
   ["smart_hy2", "节点 4 · 智能分流 Hysteria2", "智能分流", "b-accent", "推荐主力 · UDP · 分流规则同节点 3，弱网加速"],
   ["hy2", "节点 1 · Hysteria2", "本机直连", "b-mute", "UDP 协议 · 全部走本机直连，适合高速看视频"],
   ["vless", "节点 2 · VLESS Reality", "本机直连", "b-mute", "TCP 协议 · 全部走本机直连，稳定抗干扰"],
@@ -793,7 +814,7 @@ function matches(host) {
   host = host.trim().toLowerCase().replace(/^https?:\/\//, "").split(/[\/:?#]/)[0];
   if (!host) return "";
   const yt = (state.youtube_direct || []).find(x => host === x || host.endsWith("." + x));
-  if (yt) return `<span class="badge b-ok">本机直连（YouTube 强制直连）</span>`;
+  if (yt) return `<span class="badge b-ok">本机直连（YouTube 视频/媒体流量强制直连）</span>`;
   const suf = $("#suffix").value.split("\n").map(x => x.trim().toLowerCase()).filter(Boolean);
   const kw = $("#keyword").value.split("\n").map(x => x.trim().toLowerCase()).filter(Boolean);
   const s = suf.find(x => host === x || host.endsWith("." + x));
@@ -1106,7 +1127,7 @@ $("#rulesSave").onclick = e => busy(e.target, async () => {
 });
 
 $("#rulesResetDefault").onclick = e => {
-  if (!confirm("恢复默认全部 AI 域名？所有 AI 与关联鉴权/支付/Apple ID 域名将走 SOCKS5 静态 ISP，YouTube 仍走本机直连。")) return;
+  if (!confirm("恢复默认全部 AI 与 YouTube 权益域名？AI 与 YouTube 权益/地区验证将走 SOCKS5 静态 ISP，YouTube 视频流量仍强制走本机直连。")) return;
   busy(e.target, async () => {
     const r = await api("rules/reset", {});
     state.rules = r.rules;

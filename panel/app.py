@@ -41,27 +41,19 @@ SINGBOX = os.path.join(OPT, "bin", "sing-box")
 INDEX_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
 SERVICE = "sb-relay"
 
-# YouTube 强制走本机直连，绝不经过 SOCKS5 静态 ISP 代理（路由优先级高于 AI 分流规则）
+# YouTube 主要视频/媒体流量强制走本机直连，绝不经过 SOCKS5 静态 ISP（节省带宽，路由优先级最高）
+# 说明：YouTube 权益、登录、订阅与地区验证相关域名已加入下方 DEFAULT_SUFFIXES 走静态 ISP
 YOUTUBE_DIRECT_DOMAINS = [
-    "youtube.com",
-    "youtu.be",
     "googlevideo.com",
     "ytimg.com",
-    "yt.be",
-    "youtube-nocookie.com",
-    "youtubekids.com",
-    "youtubeeducation.com",
+    "ytimg.l.google.com",
     "yt3.ggpht.com",
     "yt4.ggpht.com",
     "yt3.googleusercontent.com",
-    "youtubei.googleapis.com",
-    "youtube.googleapis.com",
-    "wide-youtube.l.google.com",
-    "youtube-ui.l.google.com",
     "ytstatic.l.google.com",
 ]
 
-# 默认全部 AI 及关联鉴权 / 支付 / IP 检测 / 美区 Apple ID 完整域名（不再按 AI 分类）
+# 默认全部 AI + YouTube 权益/地区验证 + 鉴权/支付/IP 检测/美区 Apple ID 完整域名
 DEFAULT_SUFFIXES = list(dict.fromkeys([
     # Claude / Anthropic
     "claude.ai",
@@ -115,6 +107,23 @@ DEFAULT_SUFFIXES = list(dict.fromkeys([
     "apple-cloudkit.com",
     "icloud-content.com",
     "aaplimg.com",
+    # YouTube 权益、登录、订阅与地区验证（主要视频流 googlevideo.com / ytimg.com 等强制走本机直连）
+    "youtubei.googleapis.com",
+    "youtube.googleapis.com",
+    "youtube.com",
+    "youtu.be",
+    "yt.be",
+    "youtube-nocookie.com",
+    "youtubekids.com",
+    "youtubeeducation.com",
+    "withyoutube.com",
+    "myaccount.google.com",
+    "pay.google.com",
+    "payments.google.com",
+    "payments-pa.googleapis.com",
+    "play.google.com",
+    "play-fe.googleapis.com",
+    "android.clients.google.com",
     # Gemini / Google AI / Antigravity / AI Studio / IDX / Google 基础鉴权
     "gemini.google.com",
     "gemini.google",
@@ -199,7 +208,7 @@ DEFAULT_SUFFIXES = list(dict.fromkeys([
     "mistral.ai",
 ]))
 DEFAULT_KEYWORDS = []
-RULES_VERSION = 2
+RULES_VERSION = 3
 
 
 lock = threading.Lock()
@@ -231,7 +240,7 @@ def load_state():
         state["upstream"] = None
         changed = True
     if state.get("rules_version", 0) < RULES_VERSION:
-        # 升级时自动补齐最新全量 AI 域名（保留自定义域名，同时剔除可能误加的 YouTube 域名）
+        # 升级时自动补齐最新全量 AI 与 YouTube 权益域名（保留自定义域名，同时剔除误加的视频流媒体直连域名）
         rules = state.setdefault("rules", {"domain_suffix": [], "domain_keyword": []})
         yt_set = set(YOUTUBE_DIRECT_DOMAINS)
         cur = [d for d in rules.get("domain_suffix", []) if d not in yt_set]
@@ -603,7 +612,7 @@ def build_config(state):
     route_rules = [
         {"action": "sniff"},
         {"inbound": ["probe-isp"], "outbound": "to-isp"},
-        # YouTube 强制走本机直连，绝不经过 SOCKS5 静态 ISP 代理
+        # YouTube 主要视频/媒体流量强制走本机直连，节省 SOCKS5 静态 ISP 带宽
         {
             "inbound": ["smart-in", "smart-hy2-in", "probe-smart"],
             "domain_suffix": YOUTUBE_DIRECT_DOMAINS,
@@ -1442,8 +1451,8 @@ def cmd_info():
         print("初始密码: %s  （在面板里改密码后此文件会被删除）" % open(pw_file).read().strip())
     print("\n节点 1  Hysteria2（本机直连）:\n%s" % links["hy2"])
     print("\n节点 2  VLESS-Reality（本机直连）:\n%s" % links["vless"])
-    print("\n节点 3  智能分流 VLESS-Reality（默认全部 AI 走 SOCKS5 静态 ISP，YouTube 与其余网站走本机直连）:\n%s" % links["smart"])
-    print("\n节点 4  智能分流 Hysteria2（默认全部 AI 走 SOCKS5 静态 ISP，YouTube 与其余网站走本机直连）:\n%s" % links["smart_hy2"])
+    print("\n节点 3  智能分流 VLESS-Reality（默认 AI 与 YouTube 权益走 SOCKS5 静态 ISP，视频流量与其余网站走本机直连）:\n%s" % links["smart"])
+    print("\n节点 4  智能分流 Hysteria2（默认 AI 与 YouTube 权益走 SOCKS5 静态 ISP，视频流量与其余网站走本机直连）:\n%s" % links["smart_hy2"])
     up = state.get("upstream")
     print("\nSOCKS5 静态 ISP 出口: %s" % ("%s:%s" % (up["outbound"]["server"], up["outbound"]["server_port"])
                                        if up else "未设置（请在面板里填写 SOCKS5 静态 ISP 参数）"))
@@ -1502,7 +1511,7 @@ def main():
         backup(RULES)
         save_state(state)
         write_rules(state)
-        print("已恢复默认全部 AI 网站走 SOCKS5 静态 ISP 规则（共 %d 个域名后缀，YouTube 强制本机直连）" % len(DEFAULT_SUFFIXES))
+        print("已恢复默认 AI 与 YouTube 权益走 SOCKS5 静态 ISP 规则（共 %d 个域名后缀，YouTube 视频流量强制本机直连）" % len(DEFAULT_SUFFIXES))
     elif cmd == "set-domain" and len(sys.argv) > 2:
         force = "--force" in sys.argv[3:]
         cmd_set_domain(sys.argv[2], force=force)
