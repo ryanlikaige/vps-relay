@@ -542,7 +542,7 @@ table.list tr:last-child td{border-bottom:0}
         <div class="card-hd">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <h2>面板更新</h2>
-            <span class="badge b-accent" id="panelVerBadge">V8</span>
+            <span class="badge b-accent" id="panelVerBadge">V9</span>
           </div>
           <span class="mute" id="panelUpdMeta">支持 GitHub 一键拉取或上传 ZIP 更新</span>
         </div>
@@ -1039,7 +1039,7 @@ function applyState(st) {
 }
 
 function renderPanelUpdate() {
-  const ver = state.panel_version || "V8";
+  const ver = state.panel_version || "V9";
   const pu = state.panel_update || {};
   $("#panelVerBadge").textContent = ver;
   $("#panelUpdMeta").textContent = pu.updated_at

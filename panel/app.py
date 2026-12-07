@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vps-relay V8 管理面板与命令行工具（仅依赖 Python 3 标准库）。
+"""vps-relay V9 管理面板与命令行工具（仅依赖 Python 3 标准库）。
 
 用法:
   app.py init                  首次安装时生成节点密钥、端口、默认三大类域名和面板密码
@@ -51,7 +51,8 @@ INDEX_HTML = os.path.join(PANEL_DIR, "index.html")
 LOCAL_DOMAINS_FILE = os.path.join(PANEL_DIR, "domains.json")
 SERVICE = "sb-relay"
 
-PANEL_VERSION = "V8"
+PANEL_VERSION = "V9"
+DOMAINS_VERSION = 9
 SCHEMA_VERSION = 7
 DEFAULT_REPO = "ryanlikaige/vps-relay"
 DEFAULT_BRANCH = "main"
@@ -64,7 +65,7 @@ CATEGORY_META = {
     "youtube": {
         "name": "YouTube 全业务",
         "short": "① YouTube",
-        "desc": "YouTube 地区会员校验、登录接口、网页/App、视频播放流、封面与头像等全部业务域名",
+        "desc": "YouTube 地区会员校验、登录接口、网页/App、视频播放流、封面与频道头像等专属业务域名（不含 Google 共用风控域）",
     },
     "google_ai": {
         "name": "Google / GPT / Grok / Meta",
@@ -96,7 +97,7 @@ MODE_LABEL = {
 DEFAULT_CATEGORIES = {
     "youtube": {
         "name": "YouTube 全业务",
-        "desc": "YouTube 地区会员校验、登录接口、网页/App、视频播放流、封面与头像等全部业务域名",
+        "desc": "YouTube 地区会员校验、登录接口、网页/App、视频播放流、封面与频道头像等专属业务域名（不含 Google 共用风控域）",
         "domain_suffix": [
             "youtube.com",
             "youtu.be",
@@ -106,7 +107,6 @@ DEFAULT_CATEGORIES = {
             "googlevideo.com",
             "ytimg.com",
             "ytimg.l.google.com",
-            "ggpht.com",
             "yt3.ggpht.com",
             "yt4.ggpht.com",
             "yt3.googleusercontent.com",
@@ -117,8 +117,7 @@ DEFAULT_CATEGORIES = {
             "youtube-nocookie.com",
             "youtubekids.com",
             "youtubeeducation.com",
-            "withyoutube.com",
-            "jnn-pa.googleapis.com"
+            "withyoutube.com"
         ],
         "domain_keyword": []
     },
@@ -261,7 +260,13 @@ DEFAULT_CATEGORIES = {
             "stripe.network",
             "statsigapi.net",
             "statsig.com",
-            "featuregates.org"
+            "featuregates.org",
+            "jnn-pa.googleapis.com",
+            "ggpht.com",
+            "assistant-s3.googleapis.com",
+            "scone-pa.clients6.google.com",
+            "people-pa.googleapis.com",
+            "android.googleapis.com"
         ],
         "domain_keyword": []
     },
@@ -290,6 +295,8 @@ DEFAULT_CATEGORIES = {
         "domain_keyword": []
     }
 }
+
+MOVED_FROM_YOUTUBE = ("jnn-pa.googleapis.com", "ggpht.com")
 
 lock = threading.Lock()
 
@@ -412,6 +419,25 @@ def load_state():
             "last_source": "",
         }
         changed = True
+
+    # V9 自动迁移：将误放在 YouTube 的 Google 共用风控/头像域名移回 Google & AI，并补齐移动端 Gemini 接口
+    if state.get("domains_version", 0) < DOMAINS_VERSION:
+        catalog = _builtin_catalog()
+        yt_cat = state["categories"]["youtube"]
+        gg_cat = state["categories"]["google_ai"]
+        yt_cat["domain_suffix"] = [
+            d for d in (yt_cat.get("domain_suffix") or [])
+            if d not in MOVED_FROM_YOUTUBE
+        ]
+        yt_set = set(yt_cat["domain_suffix"])
+        gg_suf = [d for d in (gg_cat.get("domain_suffix") or []) if d not in yt_set]
+        for d in catalog["google_ai"]["domain_suffix"]:
+            if d not in gg_suf and d not in yt_set:
+                gg_suf.append(d)
+        gg_cat["domain_suffix"] = gg_suf
+        state["domains_version"] = DOMAINS_VERSION
+        changed = True
+        rules_changed = True
 
     # 确保所有规则文件存在
     if not all(os.path.exists(rule_file(c)) for c in CATEGORY_ORDER):
@@ -855,7 +881,7 @@ def update_domain_lists(state, url=None, strategy="merge"):
 
     if target_url and re.match(r"^https?://", target_url):
         try:
-            req = urllib.request.Request(target_url, headers={"User-Agent": "vps-relay/7"})
+            req = urllib.request.Request(target_url, headers={"User-Agent": "vps-relay/9"})
             with urllib.request.urlopen(req, timeout=8) as r:
                 j = json.loads(r.read(2 * 1024 * 1024).decode("utf-8"))
             cats_in = j.get("categories") if isinstance(j, dict) else None
@@ -888,8 +914,12 @@ def update_domain_lists(state, url=None, strategy="merge"):
             new_suf = list(catalog[cid]["domain_suffix"])
             new_kw = list(catalog[cid]["domain_keyword"])
         else:
-            # merge: 保留用户自定义域名，补齐新清单中所有域名；google_ai 自动剔除第一类 YouTube 域名
-            base = [d for d in old_suf if not (cid == "google_ai" and d in yt_set)]
+            # merge: 保留用户自定义域名，补齐新清单中所有域名；清理历史跨类冲突域名
+            base = [
+                d for d in old_suf
+                if not (cid == "google_ai" and d in yt_set)
+                and not (cid == "youtube" and d in MOVED_FROM_YOUTUBE and d not in yt_set)
+            ]
             new_suf = list(base)
             for d in catalog[cid]["domain_suffix"]:
                 if d not in new_suf:
@@ -1175,13 +1205,13 @@ def update_panel_from_github(repo, branch, token="", keep_token=True, clear_toke
     if effective_token:
         url = "https://api.github.com/repos/%s/tarball/%s" % (repo, urllib.parse.quote(branch, safe="/"))
         headers = {
-            "User-Agent": "vps-relay/8",
+            "User-Agent": "vps-relay/9",
             "Accept": "application/vnd.github+json",
             "Authorization": "Bearer " + effective_token,
         }
     else:
         url = "https://codeload.github.com/%s/tar.gz/refs/heads/%s" % (repo, urllib.parse.quote(branch, safe="/"))
-        headers = {"User-Agent": "vps-relay/8"}
+        headers = {"User-Agent": "vps-relay/9"}
 
     req = urllib.request.Request(url, headers=headers)
     try:
@@ -1523,31 +1553,29 @@ def build_config(state):
     # 若第三类为直连则跳过显式 direct 规则，避免截走第二类（GPT/Grok）共用的 CF/Stripe 域名
     eff_claude = effective_mode(state, "claude")
     if eff_claude != "direct":
-        if eff_claude == "isp":
-            route_rules.append({
-                "inbound": smart_inbounds,
-                "rule_set": ["cat-claude"],
-                "network": "udp",
-                "port": 443,
-                "action": "reject",
-            })
+        route_rules.append({
+            "inbound": smart_inbounds,
+            "rule_set": ["cat-claude"],
+            "network": "udp",
+            "port": 443,
+            "action": "reject",
+        })
         route_rules.append({
             "inbound": smart_inbounds,
             "rule_set": ["cat-claude"],
             "outbound": OUTBOUND_TAG[eff_claude],
         })
 
-    # 第二类 (google_ai)
+    # 第二类 (google_ai)：走任何代理时均阻断 UDP 443 (QUIC)，迫使 Android Gemini/Google App 回落 TCP TLS 1.3
     eff_google = effective_mode(state, "google_ai")
     if eff_google != "direct":
-        if eff_google == "isp":
-            route_rules.append({
-                "inbound": smart_inbounds,
-                "rule_set": ["cat-google_ai"],
-                "network": "udp",
-                "port": 443,
-                "action": "reject",
-            })
+        route_rules.append({
+            "inbound": smart_inbounds,
+            "rule_set": ["cat-google_ai"],
+            "network": "udp",
+            "port": 443,
+            "action": "reject",
+        })
         route_rules.append({
             "inbound": smart_inbounds,
             "rule_set": ["cat-google_ai"],
@@ -2618,6 +2646,7 @@ def cmd_init():
             "last_source": "",
         },
         "schema_version": SCHEMA_VERSION,
+        "domains_version": DOMAINS_VERSION,
     }
     self_signed("hy2", "www.bing.com")
     self_signed("panel", state["server_ip"])
