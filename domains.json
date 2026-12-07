@@ -1,9 +1,9 @@
 {
-  "version": 7,
+  "version": 9,
   "categories": {
     "youtube": {
       "name": "YouTube 全业务",
-      "desc": "YouTube 地区会员校验、登录接口、网页/App、视频播放流、封面与头像等全部业务域名",
+      "desc": "YouTube 地区会员校验、登录接口、网页/App、视频播放流、封面与频道头像等专属业务域名（不含 Google 共用风控域）",
       "domain_suffix": [
         "youtube.com",
         "youtu.be",
@@ -13,7 +13,6 @@
         "googlevideo.com",
         "ytimg.com",
         "ytimg.l.google.com",
-        "ggpht.com",
         "yt3.ggpht.com",
         "yt4.ggpht.com",
         "yt3.googleusercontent.com",
@@ -24,8 +23,7 @@
         "youtube-nocookie.com",
         "youtubekids.com",
         "youtubeeducation.com",
-        "withyoutube.com",
-        "jnn-pa.googleapis.com"
+        "withyoutube.com"
       ],
       "domain_keyword": []
     },
@@ -168,7 +166,13 @@
         "stripe.network",
         "statsigapi.net",
         "statsig.com",
-        "featuregates.org"
+        "featuregates.org",
+        "jnn-pa.googleapis.com",
+        "ggpht.com",
+        "assistant-s3.googleapis.com",
+        "scone-pa.clients6.google.com",
+        "people-pa.googleapis.com",
+        "android.googleapis.com"
       ],
       "domain_keyword": []
     },

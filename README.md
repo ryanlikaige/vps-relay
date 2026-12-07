@@ -1,4 +1,4 @@
-# vps-relay (V8)
+# vps-relay (V9)
 
 单机 VPS 专用的 `sing-box` 一键部署脚本与轻量级 Web 管理面板（仅依赖 Python 3 标准库）。
 
@@ -11,7 +11,7 @@
 | 代理出口 | 协议 | 默认开关 | 说明 |
 | --- | --- | --- | --- |
 | **本机直连** | Direct | 默认生效 | 未开启对应代理开关或分类选直连时走本机直连 |
-| **SOCKS5 ISP** | SOCKS5 | 关闭 | 静态住宅 ISP 代理，支持 `IP:端口:用户:密码` 自动拆分；自动阻断命中分类的 UDP 443 (QUIC) |
+| **SOCKS5 ISP** | SOCKS5 | 关闭 | 静态住宅 ISP 代理，支持 `IP:端口:用户:密码` 自动拆分 |
 | **VPS HY2** | Hysteria2 | 关闭 | 连接另一台 sing-box VPS（UDP 加速，支持订阅导入或粘贴 `hysteria2://`） |
 | **VPS VLESS** | VLESS (Reality/TLS) | 关闭 | 连接另一台 sing-box VPS（TCP 稳定，支持订阅导入或粘贴 `vless://`） |
 
@@ -21,42 +21,35 @@
 
 每一大类均可独立选择 `直连` / `SOCKS5 ISP` / `VPS HY2` / `VPS VLESS`（默认全部 `直连`）：
 
-1. **① YouTube 全业务**（最高优先级）：YouTube 地区会员校验、API、网页/App、视频播放流、封面与头像等全部业务域名。显式前置匹配，绝不误落入第二类 Google 规则。
-2. **② Google / GPT / Grok / Meta**：除去第一类 YouTube 外的全部 Google 域名（Gemini、Antigravity、Google Cloud、AI Studio、NotebookLM、IDX、账号与支付等），以及 ChatGPT/OpenAI、Grok/xAI、Meta 全部相关域名。
+1. **① YouTube 全业务**（最高优先级）：仅包含 YouTube 专属业务域名（地区会员校验、API、网页/App、视频播放流、封面与 `yt3/yt4.ggpht.com` 频道头像），不含 Google 全系共用风控域，避免 YouTube 直连时干扰 Gemini App。
+2. **② Google / GPT / Grok / Meta**：包含 `jnn-pa.googleapis.com`（Google BotGuard 风控校验）、`assistant-s3.googleapis.com`、`scone-pa.clients6.google.com`、`ggpht.com` 等全部 Google / Gemini 移动端与网页端域名、Antigravity、Google Cloud，以及 ChatGPT/OpenAI、Grok/xAI、Meta 全部域名。
 3. **③ Claude AI**：Claude 网页、桌面端、App、Anthropic API、Artifacts 沙盒、验证盾牌与支付全部相关域名。
 
-分流页内置 **「更新域名清单」** 按钮：优先从远程 `domains.json` 拉取最新清单，不可达时自动用本地内置清单同步并热生效。
+> **QUIC 优化**：② 与 ③ 在启用任意代理模式（SOCKS5 / HY2 / VLESS）时均自动阻断 UDP 443 (QUIC)，迫使 Android Gemini / Google App（Cronet）稳定走 TCP TLS 1.3；① YouTube 在直连与 HY2/VLESS 下完整保留 QUIC 加速。
 
 ---
 
-## 三、部署与后续更新
+## 三、安装与升级
 
-### 首次升级至 V8（二选一）
+### 已有 V8 面板（推荐，免 SSH）
+
+进入面板 **「系统」→「面板更新」**：
+* **上传 ZIP 更新**：直接选择 `vps-relay-v9.zip` 点击「上传 ZIP 并更新」，自动迁移域名规则、校验重启并刷新页面。
+* **从 GitHub 更新**：覆盖提交到 `ryanlikaige/vps-relay` 的 `main` 分支后，在面板点击「从 GitHub 一键更新」。
+
+### 命令行全新安装或从旧版升级
 
 ```bash
-# 方式 1：覆盖 GitHub 仓库后一键升级
+# 方式 1：GitHub 一键安装 / 升级
 DOMAIN=lighter.loifo.top bash <(curl -fsSL https://raw.githubusercontent.com/ryanlikaige/vps-relay/main/install.sh)
 
-# 方式 2：将 vps-relay-v8.zip 传至 VPS 的 /root/ 后本地升级
-python3 -m zipfile -e /root/vps-relay-v8.zip /root/vps-relay && cd /root/vps-relay && DOMAIN=lighter.loifo.top bash install.sh
+# 方式 2：上传 vps-relay-v9.zip 到 /root/ 本地升级
+python3 -m zipfile -e /root/vps-relay-v9.zip /root/vps-relay && cd /root/vps-relay && DOMAIN=lighter.loifo.top bash install.sh
 ```
-
-### 升级到 V8 之后的免 SSH 更新方式
-
-进入面板 **「系统」→「面板更新」** 卡片即可直接操作（全程自动校验语法、备份旧版、失败自动回滚、平滑重启并自动重连刷新）：
-
-* **从 GitHub 一键更新**：支持公开仓库直接拉取；若为私有仓库，填入仅具 `Contents: Read-only` 权限的 Fine-grained Token 即可（令牌仅保存在本机 `/etc/vps-relay/state.json`，前端不回显明文，支持一键清除）。
-* **上传 ZIP 压缩包更新**：在电脑或手机上直接选择最新 `vps-relay-*.zip` 上传，无需经过 GitHub 与 SSH。
 
 ---
 
-## 四、面板导航与常用命令
-
-* **概览**：本机状态 + 三大代理开关 + SOCKS5 ISP / 另一台 VPS（含订阅导入）配置与握手校验。
-* **分流**：一键更新域名清单 + 实时域名去向查询 + 三大类 4 选 1 策略卡片 + 域名编辑器。
-* **节点**：4 个入站节点（2 直连 + 2 智能分流）一键复制与二维码。
-* **测速诊断**：5 路出口独立实测、分流诊断与运行日志。
-* **系统**：面板一键更新（GitHub / ZIP）、Let's Encrypt 正式证书、每日定时重启与开机自检。
+## 四、常用命令
 
 ```bash
 vps-relay info                                  # 查看面板地址、节点、出口开关与三大类策略
