@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vps-relay V9 管理面板与命令行工具（仅依赖 Python 3 标准库）。
+"""vps-relay V10 管理面板与命令行工具（仅依赖 Python 3 标准库）。
 
 用法:
   app.py init                  首次安装时生成节点密钥、端口、默认三大类域名和面板密码
@@ -10,6 +10,7 @@
   app.py reset-password        重置面板密码
   app.py update-domains [URL]  更新三大类域名清单并同步分流规则
   app.py reset-rules           将三大类域名重置为内置默认清单（策略保持不变）
+  app.py set-quic <模式>       设置 QUIC (UDP 443) 拦截模式：all|smart|custom|off
   app.py set-upstream <SOCKS5> 设置 SOCKS5 静态 ISP 代理参数
   app.py set-vps-hy2 <hy2://>  设置另一台 VPS 的 Hysteria2 节点链接
   app.py set-vps-vless <vless://> 设置另一台 VPS 的 VLESS 节点链接
@@ -51,7 +52,7 @@ INDEX_HTML = os.path.join(PANEL_DIR, "index.html")
 LOCAL_DOMAINS_FILE = os.path.join(PANEL_DIR, "domains.json")
 SERVICE = "sb-relay"
 
-PANEL_VERSION = "V9"
+PANEL_VERSION = "V10"
 DOMAINS_VERSION = 9
 SCHEMA_VERSION = 7
 DEFAULT_REPO = "ryanlikaige/vps-relay"
@@ -92,6 +93,19 @@ MODE_LABEL = {
     "isp": "SOCKS5 ISP",
     "vps_hy2": "VPS HY2",
     "vps_vless": "VPS VLESS",
+}
+
+VALID_QUIC_MODES = ("all", "smart", "custom", "off")
+QUIC_MODE_LABEL = {
+    "all": "全局拦截",
+    "smart": "智能默认",
+    "custom": "指定网站",
+    "off": "不拦截",
+}
+DEFAULT_QUIC_BLOCK = {
+    "mode": "all",
+    "categories": ["google_ai", "claude"],
+    "domains": [],
 }
 
 DEFAULT_CATEGORIES = {
@@ -419,6 +433,31 @@ def load_state():
             "last_source": "",
         }
         changed = True
+
+    # V10 自动迁移：初始化可配置的 QUIC (UDP 443) 拦截规则，默认全局拦截
+    if not isinstance(state.get("quic_block"), dict):
+        state["quic_block"] = {
+            "mode": DEFAULT_QUIC_BLOCK["mode"],
+            "categories": list(DEFAULT_QUIC_BLOCK["categories"]),
+            "domains": list(DEFAULT_QUIC_BLOCK["domains"]),
+        }
+        changed = True
+    else:
+        qb = state["quic_block"]
+        if qb.get("mode") not in VALID_QUIC_MODES:
+            qb["mode"] = DEFAULT_QUIC_BLOCK["mode"]
+            changed = True
+        if not isinstance(qb.get("categories"), list):
+            qb["categories"] = list(DEFAULT_QUIC_BLOCK["categories"])
+            changed = True
+        else:
+            norm_cats = [c for c in CATEGORY_ORDER if c in qb["categories"]]
+            if norm_cats != qb["categories"]:
+                qb["categories"] = norm_cats
+                changed = True
+        if not isinstance(qb.get("domains"), list):
+            qb["domains"] = []
+            changed = True
 
     # V9 自动迁移：将误放在 YouTube 的 Google 共用风控/头像域名移回 Google & AI，并补齐移动端 Gemini 接口
     if state.get("domains_version", 0) < DOMAINS_VERSION:
@@ -1526,16 +1565,71 @@ def build_config(state):
             outbounds.append({"type": "direct", "tag": OUTBOUND_TAG[key]})
 
     smart_inbounds = ["smart-in", "smart-hy2-in", "probe-smart"]
+    client_inbounds = ["smart-in", "smart-hy2-in", "vless-in", "hy2-in", "probe-smart"]
+    qb = state.get("quic_block") or DEFAULT_QUIC_BLOCK
+    quic_mode = qb.get("mode", "all")
+    if quic_mode not in VALID_QUIC_MODES:
+        quic_mode = "all"
+    quic_cats = [c for c in CATEGORY_ORDER if c in (qb.get("categories") or [])]
+    quic_domains = [d for d in (qb.get("domains") or []) if isinstance(d, str) and d.strip()]
+
     route_rules = [
-        {"action": "sniff"},
         {"inbound": ["probe-isp"], "outbound": "to-isp"},
         {"inbound": ["probe-vps-hy2"], "outbound": "to-vps-hy2"},
         {"inbound": ["probe-vps-vless"], "outbound": "to-vps-vless"},
     ]
 
+    # 全局拦截模式：抢在 sniff 前直接拒绝客户端的 UDP 443，免去等待 QUIC 握手包，秒级迫使客户端降级走 TCP
+    if quic_mode == "all":
+        route_rules.append({
+            "inbound": client_inbounds,
+            "network": "udp",
+            "port": 443,
+            "action": "reject",
+        })
+
+    route_rules.append({"action": "sniff"})
+
+    if quic_mode == "all":
+        route_rules.append({
+            "inbound": client_inbounds,
+            "protocol": "quic",
+            "action": "reject",
+        })
+    elif quic_mode == "custom":
+        if quic_cats:
+            rs = ["cat-%s" % cid for cid in quic_cats]
+            route_rules.append({
+                "inbound": client_inbounds,
+                "rule_set": rs,
+                "network": "udp",
+                "port": 443,
+                "action": "reject",
+            })
+            route_rules.append({
+                "inbound": client_inbounds,
+                "rule_set": rs,
+                "protocol": "quic",
+                "action": "reject",
+            })
+        if quic_domains:
+            route_rules.append({
+                "inbound": client_inbounds,
+                "domain_suffix": quic_domains,
+                "network": "udp",
+                "port": 443,
+                "action": "reject",
+            })
+            route_rules.append({
+                "inbound": client_inbounds,
+                "domain_suffix": quic_domains,
+                "protocol": "quic",
+                "action": "reject",
+            })
+
     # 第一类 (youtube) 永远排在最前，即使为 direct 也显式命中，防止 YouTube 子域落入第二类 google.com/googleapis.com
     eff_yt = effective_mode(state, "youtube")
-    if eff_yt == "isp":
+    if quic_mode == "smart" and eff_yt == "isp":
         route_rules.append({
             "inbound": smart_inbounds,
             "rule_set": ["cat-youtube"],
@@ -1553,29 +1647,31 @@ def build_config(state):
     # 若第三类为直连则跳过显式 direct 规则，避免截走第二类（GPT/Grok）共用的 CF/Stripe 域名
     eff_claude = effective_mode(state, "claude")
     if eff_claude != "direct":
-        route_rules.append({
-            "inbound": smart_inbounds,
-            "rule_set": ["cat-claude"],
-            "network": "udp",
-            "port": 443,
-            "action": "reject",
-        })
+        if quic_mode == "smart":
+            route_rules.append({
+                "inbound": smart_inbounds,
+                "rule_set": ["cat-claude"],
+                "network": "udp",
+                "port": 443,
+                "action": "reject",
+            })
         route_rules.append({
             "inbound": smart_inbounds,
             "rule_set": ["cat-claude"],
             "outbound": OUTBOUND_TAG[eff_claude],
         })
 
-    # 第二类 (google_ai)：走任何代理时均阻断 UDP 443 (QUIC)，迫使 Android Gemini/Google App 回落 TCP TLS 1.3
+    # 第二类 (google_ai)：在智能默认模式下，走任何代理时均阻断 UDP 443 (QUIC)，迫使 Android Gemini/Google App 回落 TCP TLS 1.3
     eff_google = effective_mode(state, "google_ai")
     if eff_google != "direct":
-        route_rules.append({
-            "inbound": smart_inbounds,
-            "rule_set": ["cat-google_ai"],
-            "network": "udp",
-            "port": 443,
-            "action": "reject",
-        })
+        if quic_mode == "smart":
+            route_rules.append({
+                "inbound": smart_inbounds,
+                "rule_set": ["cat-google_ai"],
+                "network": "udp",
+                "port": 443,
+                "action": "reject",
+            })
         route_rules.append({
             "inbound": smart_inbounds,
             "rule_set": ["cat-google_ai"],
@@ -2034,6 +2130,11 @@ def state_payload(state):
         "vps_sub": state.get("vps_sub") or {"url": "", "updated_at": "", "hy2_nodes": [], "vless_nodes": []},
         "categories": cats_out,
         "category_order": list(CATEGORY_ORDER),
+        "quic_block": {
+            "mode": (state.get("quic_block") or DEFAULT_QUIC_BLOCK).get("mode", "all"),
+            "categories": list((state.get("quic_block") or DEFAULT_QUIC_BLOCK).get("categories") or []),
+            "domains": list((state.get("quic_block") or DEFAULT_QUIC_BLOCK).get("domains") or []),
+        },
         "domains_source": state.get("domains_source") or {"url": DEFAULT_DOMAINS_URL, "updated_at": "", "last_origin": "builtin"},
         "panel_version": PANEL_VERSION,
         "panel_update": {
@@ -2322,6 +2423,45 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if key not in UPSTREAM_KEYS:
                     raise ValueError("未知检测目标")
                 self._send(200, probe_upstream(load_state(), key, timeout=6))
+
+            elif sub == "/api/quic":
+                mode = str(data.get("mode", "all")).strip().lower()
+                if mode not in VALID_QUIC_MODES:
+                    raise ValueError("不支持的 QUIC 拦截模式: %s" % mode)
+                cats_in = data.get("categories")
+                if cats_in is None:
+                    cats = list((state.get("quic_block") or DEFAULT_QUIC_BLOCK).get("categories") or [])
+                elif isinstance(cats_in, list):
+                    cats = [c for c in CATEGORY_ORDER if c in cats_in]
+                else:
+                    raise ValueError("categories 参数格式不对")
+                doms_in = data.get("domains")
+                if doms_in is None:
+                    doms = list((state.get("quic_block") or DEFAULT_QUIC_BLOCK).get("domains") or [])
+                elif isinstance(doms_in, list):
+                    doms = clean_list(doms_in)
+                else:
+                    raise ValueError("domains 参数格式不对")
+                if mode == "custom" and not cats and not doms:
+                    raise ValueError("指定网站模式下，请至少勾选一个业务分类或填写至少一个自定义域名")
+                new_qb = {"mode": mode, "categories": cats, "domains": doms}
+                with lock:
+                    state = load_state()
+                    old_qb = dict(state.get("quic_block") or DEFAULT_QUIC_BLOCK)
+                    state["quic_block"] = new_qb
+                    ok, msg = apply_config(state)
+                    if ok:
+                        save_state(state)
+                    else:
+                        state["quic_block"] = old_qb
+                if not ok:
+                    self._send(400, {"error": msg})
+                    return
+                self._send(200, {
+                    "ok": True,
+                    "message": "QUIC (UDP 443) 拦截规则已设为「%s」并生效" % QUIC_MODE_LABEL[mode],
+                    "state": state_payload(state),
+                })
 
             elif sub == "/api/routes":
                 modes = data.get("modes") or {}
@@ -2645,6 +2785,11 @@ def cmd_init():
             "updated_at": "",
             "last_source": "",
         },
+        "quic_block": {
+            "mode": DEFAULT_QUIC_BLOCK["mode"],
+            "categories": list(DEFAULT_QUIC_BLOCK["categories"]),
+            "domains": list(DEFAULT_QUIC_BLOCK["domains"]),
+        },
         "schema_version": SCHEMA_VERSION,
         "domains_version": DOMAINS_VERSION,
     }
@@ -2690,6 +2835,16 @@ def cmd_info():
         sw = "开启" if u.get("enabled") else "关闭"
         addr = "%s:%s" % (ob["server"], ob["server_port"]) if ob else "未配置"
         print("  - %-10s [%s] %s" % (MODE_LABEL[key], sw, addr))
+
+    qb = state.get("quic_block") or DEFAULT_QUIC_BLOCK
+    qmode = qb.get("mode", "all")
+    qdetail = QUIC_MODE_LABEL.get(qmode, qmode)
+    if qmode == "custom":
+        parts = [CATEGORY_META[c]["short"] for c in (qb.get("categories") or []) if c in CATEGORY_META]
+        if qb.get("domains"):
+            parts.append("自定义 %d 个域名" % len(qb["domains"]))
+        qdetail += " (%s)" % ("、".join(parts) or "未指定")
+    print("\nQUIC (UDP 443) 拦截: %s" % qdetail)
 
     print("\n三大类分流策略:")
     for cid in CATEGORY_ORDER:
@@ -2754,6 +2909,19 @@ def main():
         url = sys.argv[2] if len(sys.argv) > 2 else None
         res = update_domain_lists(state, url=url, strategy="merge")
         print("%s：%s" % (res["message"], json.dumps(res["summary"], ensure_ascii=False)))
+    elif cmd == "set-quic" and len(sys.argv) > 2:
+        mode = sys.argv[2].strip().lower()
+        if mode not in VALID_QUIC_MODES:
+            raise SystemExit("请指定模式: all | smart | custom | off")
+        state = load_state()
+        qb = dict(state.get("quic_block") or DEFAULT_QUIC_BLOCK)
+        qb["mode"] = mode
+        state["quic_block"] = qb
+        ok, msg = apply_config(state)
+        if ok:
+            save_state(state)
+        print("%s（QUIC 拦截: %s）" % (msg, QUIC_MODE_LABEL[mode]))
+        sys.exit(0 if ok else 1)
     elif cmd == "reset-rules":
         state = load_state()
         res = update_domain_lists(state, url="", strategy="replace")

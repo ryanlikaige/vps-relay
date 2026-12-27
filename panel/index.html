@@ -105,6 +105,16 @@ a:hover{text-decoration:underline}
 .mode-grp button.active[data-mode="isp"]{background:var(--accent);color:#fff;font-weight:650}
 .mode-grp button.active[data-mode="vps_hy2"]{background:var(--purple);color:#fff;font-weight:650}
 .mode-grp button.active[data-mode="vps_vless"]{background:var(--teal);color:#fff;font-weight:650}
+.mode-grp button.active[data-qmode="all"]{background:var(--ok);color:#fff;font-weight:650}
+.mode-grp button.active[data-qmode="smart"]{background:var(--accent);color:#fff;font-weight:650}
+.mode-grp button.active[data-qmode="custom"]{background:var(--purple);color:#fff;font-weight:650}
+.mode-grp button.active[data-qmode="off"]{background:var(--card);color:var(--fg);box-shadow:var(--shadow);font-weight:650}
+.quic-custom{display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.quic-custom.show{display:block}
+.quic-checks{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}
+.quic-checks label{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--soft)}
+.quic-checks input{width:auto;margin:0}
+.ta-quic{min-height:92px;max-height:180px}
 .cat-ft{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;padding-top:4px;flex-wrap:wrap}
 
 /* Buttons & Inputs */
@@ -438,6 +448,40 @@ table.list tr:last-child td{border-bottom:0}
       <!-- 三大类分流策略卡片 -->
       <div class="grid-3" id="catCards" style="margin-bottom:14px"></div>
 
+      <!-- QUIC (UDP 443) 拦截规则卡片 -->
+      <div class="card" id="quicCard" style="margin-bottom:14px">
+        <div class="card-hd">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h2>QUIC (UDP 443) 拦截规则</h2>
+            <span class="badge b-ok" id="quicBadge">全局拦截</span>
+          </div>
+          <span class="mute">解决 Stripe 支付表单 / 住宅 ISP / 客户端 UDP 丢包报错</span>
+        </div>
+        <div class="mode-grp" id="quicModeGrp" style="max-width:520px">
+          <button type="button" data-qmode="all">全局拦截 (推荐)</button>
+          <button type="button" data-qmode="smart">智能默认</button>
+          <button type="button" data-qmode="custom">指定网站</button>
+          <button type="button" data-qmode="off">不拦截</button>
+        </div>
+        <p class="mute" id="quicDesc" style="margin:8px 0 0"></p>
+        <div class="quic-custom" id="quicCustomBox">
+          <div class="mute">勾选需要拦截 QUIC (UDP 443) 的业务分类：</div>
+          <div class="quic-checks" id="quicCatChecks">
+            <label><input type="checkbox" data-qcat="youtube"> ① YouTube</label>
+            <label><input type="checkbox" data-qcat="google_ai"> ② Google &amp; AI</label>
+            <label><input type="checkbox" data-qcat="claude"> ③ Claude AI</label>
+          </div>
+          <div class="field">
+            <label for="quicDomains">额外拦截的自定义域名后缀（每行一条，可选）<span class="badge b-mute" id="quicDomCount">0 条</span></label>
+            <textarea id="quicDomains" class="ta-quic" placeholder="每行一个域名后缀，例如：&#10;stripe.com&#10;claude.ai&#10;challenges.cloudflare.com"></textarea>
+          </div>
+        </div>
+        <div class="row">
+          <button id="quicSaveBtn" type="button">保存 QUIC 规则</button>
+          <span class="mute" id="quicDirtyHint">保存后会重载 sing-box（约 1~2 秒，不影响 Hysteria2 隧道本身）</span>
+        </div>
+      </div>
+
       <!-- 域名清单编辑器（按三大类子标签折叠） -->
       <div class="card">
         <div class="card-hd">
@@ -542,7 +586,7 @@ table.list tr:last-child td{border-bottom:0}
         <div class="card-hd">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <h2>面板更新</h2>
-            <span class="badge b-accent" id="panelVerBadge">V9</span>
+            <span class="badge b-accent" id="panelVerBadge">V10</span>
           </div>
           <span class="mute" id="panelUpdMeta">支持 GitHub 一键拉取或上传 ZIP 更新</span>
         </div>
@@ -658,12 +702,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const MODE_LABEL = {direct: "本机直连", isp: "SOCKS5 ISP", vps_hy2: "VPS HY2", vps_vless: "VPS VLESS"};
 const MODE_SHORT = {direct: "直连", isp: "ISP", vps_hy2: "HY2", vps_vless: "VLESS"};
 const MODE_BADGE = {direct: "b-mute", isp: "b-accent", vps_hy2: "b-purple", vps_vless: "b-teal"};
+const QUIC_LABEL = {all: "全局拦截", smart: "智能默认", custom: "指定网站", off: "不拦截"};
+const QUIC_BADGE = {all: "b-ok", smart: "b-accent", custom: "b-purple", off: "b-mute"};
+const QUIC_DESC = {
+  all: "拦截所有客户端节点经过 VPS 的全部 UDP 443 / QUIC 目标流量，强制浏览器与桌面端秒切 TCP (HTTPS)，不影响 Hysteria2 隧道本身。",
+  smart: "仅在 ② Google & AI、③ Claude AI 走代理及 ① YouTube 走 SOCKS5 ISP 时拦截 UDP 443，保留 YouTube 直连与 VPS 节点的 QUIC 加速。",
+  custom: "仅拦截下方勾选的业务分类及自定义域名的 UDP 443 / QUIC 流量（对全部 4 个节点生效），其余网站保留 QUIC。",
+  off: "完全放行所有 UDP 443 / QUIC 流量，不做任何拦截（如遇 Stripe 或 ISP 代理报错建议开启全局拦截）。"
+};
 const UP_KEYS = ["isp", "vps_hy2", "vps_vless"];
 
 let state = null;
 let lastStatus = null;
 let activeCat = "youtube";
 let pendingModes = {};
+let pendingQuic = {mode: "all", categories: ["google_ai", "claude"], domains: []};
 let routedCache = [];
 const testResults = {};
 let reconnecting = false;
@@ -949,6 +1002,56 @@ function renderCategoryCards() {
   checkRoutesDirty();
 }
 
+function quicSummaryBadge(qb) {
+  const m = (qb && qb.mode) || "all";
+  return `<span class="badge ${QUIC_BADGE[m] || "b-mute"}">${QUIC_LABEL[m] || m}</span>`;
+}
+
+function parseQuicDomains() {
+  return ($("#quicDomains").value || "").split("\n").map(x => x.trim().toLowerCase()).filter(Boolean);
+}
+
+function isQuicDirty() {
+  if (!state || !state.quic_block) return false;
+  const cur = state.quic_block;
+  if (pendingQuic.mode !== cur.mode) return true;
+  if (pendingQuic.mode === "custom") {
+    const c1 = [...pendingQuic.categories].sort().join(",");
+    const c2 = [...(cur.categories || [])].sort().join(",");
+    const d1 = parseQuicDomains().join("\n");
+    const d2 = (cur.domains || []).join("\n");
+    if (c1 !== c2 || d1 !== d2) return true;
+  }
+  return false;
+}
+
+function syncQuicDirtyUI() {
+  const dirty = isQuicDirty();
+  $("#quicCard").style.borderColor = dirty ? "var(--warn)" : "";
+  $("#quicDomCount").textContent = `${parseQuicDomains().length} 条`;
+  $("#quicDirtyHint").textContent = dirty
+    ? "有未保存的 QUIC 规则修改，点击左侧按钮生效"
+    : "保存后会重载 sing-box（约 1~2 秒，不影响 Hysteria2 隧道本身）";
+  $("#quicDirtyHint").className = dirty ? "warn" : "mute";
+}
+
+function renderQuicCard(syncTextarea = true) {
+  const saved = (state && state.quic_block) || {mode: "all", categories: ["google_ai", "claude"], domains: []};
+  const m = pendingQuic.mode || "all";
+  $("#quicBadge").textContent = `当前生效：${QUIC_LABEL[saved.mode] || saved.mode}`;
+  $("#quicBadge").className = "badge " + (QUIC_BADGE[saved.mode] || "b-mute");
+  $$("#quicModeGrp button").forEach(b => b.classList.toggle("active", b.dataset.qmode === m));
+  $("#quicDesc").textContent = QUIC_DESC[m] || "";
+  $("#quicCustomBox").classList.toggle("show", m === "custom");
+  $$("#quicCatChecks input[data-qcat]").forEach(cb => {
+    cb.checked = (pendingQuic.categories || []).includes(cb.dataset.qcat);
+  });
+  if (syncTextarea) {
+    $("#quicDomains").value = (pendingQuic.domains || []).join("\n");
+  }
+  syncQuicDirtyUI();
+}
+
 function renderCatEditor() {
   const c = state.categories[activeCat];
   $("#editCatTitle").textContent = `域名清单：${c.short} ${c.name}`;
@@ -1015,7 +1118,8 @@ function renderStatusData(s) {
     <tr><td>本机 IP</td><td>${esc(state.server_ip)}</td></tr>
     <tr><td>系统负载</td><td>${esc((a.load || []).join(" / ") || "-")}</td></tr>
     <tr><td>内存占用</td><td>${a.mem_used ?? "?"} / ${a.mem_total ?? "?"} MB</td></tr>
-    <tr><td>已运行时长</td><td>${a.uptime ? fmtUptime(a.uptime) : "?"}</td></tr>`;
+    <tr><td>已运行时长</td><td>${a.uptime ? fmtUptime(a.uptime) : "?"}</td></tr>
+    <tr><td>QUIC 拦截</td><td>${quicSummaryBadge(state.quic_block)} <a href="javascript:void(0)" data-go="rules" style="font-size:12px;margin-left:6px">设置</a></td></tr>`;
   renderUpstreamSwitches();
 }
 
@@ -1031,7 +1135,10 @@ function applyState(st) {
   dbgLabel(state.debug_log);
   syncUpstreamForms();
   renderUpstreamSwitches();
+  const qb = state.quic_block || {mode: "all", categories: ["google_ai", "claude"], domains: []};
+  pendingQuic = {mode: qb.mode, categories: [...(qb.categories || [])], domains: [...(qb.domains || [])]};
   renderCategoryCards();
+  renderQuicCard(true);
   renderCatEditor();
   renderCert(state.cert);
   renderNodes();
@@ -1039,7 +1146,7 @@ function applyState(st) {
 }
 
 function renderPanelUpdate() {
-  const ver = state.panel_version || "V9";
+  const ver = state.panel_version || "V10";
   const pu = state.panel_update || {};
   $("#panelVerBadge").textContent = ver;
   $("#panelUpdMeta").textContent = pu.updated_at
@@ -1076,6 +1183,23 @@ function matchCategory(host, cid) {
   return null;
 }
 
+function quicBlockedFor(host, hitCid, eff) {
+  const m = pendingQuic.mode || "all";
+  if (m === "all") return true;
+  if (m === "off") return false;
+  if (m === "smart") {
+    if (hitCid === "youtube") return eff === "isp";
+    if (hitCid === "claude" || hitCid === "google_ai") return eff !== "direct";
+    return false;
+  }
+  if (m === "custom") {
+    if (hitCid && (pendingQuic.categories || []).includes(hitCid)) return true;
+    const doms = parseQuicDomains();
+    if (doms.some(x => host === x || host.endsWith("." + x))) return true;
+  }
+  return false;
+}
+
 function matches(raw) {
   const host = raw.trim().toLowerCase().replace(/^https?:\/\//, "").split(/[\/:?#]/)[0];
   if (!host) return "";
@@ -1086,10 +1210,12 @@ function matches(raw) {
     if (hit) {
       const sel = pendingModes[cid] || state.categories[cid].mode;
       const eff = effectiveFor(sel);
-      return `<span class="badge ${MODE_BADGE[eff]}">${esc(state.categories[cid].short)} → ${MODE_LABEL[eff]}（${esc(hit)}）</span>`;
+      const qTag = quicBlockedFor(host, cid, eff) ? " · 禁QUIC" : "";
+      return `<span class="badge ${MODE_BADGE[eff]}">${esc(state.categories[cid].short)} → ${MODE_LABEL[eff]}（${esc(hit)}${qTag}）</span>`;
     }
   }
-  return `<span class="badge b-mute">未命中三大类 → 本机直连</span>`;
+  const qTag = quicBlockedFor(host, null, "direct") ? " · 禁QUIC" : "";
+  return `<span class="badge b-mute">未命中三大类 → 本机直连${qTag}</span>`;
 }
 
 /* Exit tests */
@@ -1434,6 +1560,47 @@ $("#routesSaveBtn").onclick = e => busy(e.target, async () => {
     },
   });
   applyState(r.state);
+  toast(r.message);
+});
+
+$("#quicModeGrp").onclick = e => {
+  const b = e.target.closest("button[data-qmode]");
+  if (!b) return;
+  pendingQuic.mode = b.dataset.qmode;
+  renderQuicCard(false);
+  if ($("#matchIn").value.trim()) $("#matchOut").innerHTML = matches($("#matchIn").value);
+};
+
+$("#quicCatChecks").onchange = () => {
+  pendingQuic.categories = [...$$("#quicCatChecks input[data-qcat]:checked")].map(cb => cb.dataset.qcat);
+  syncQuicDirtyUI();
+  if ($("#matchIn").value.trim()) $("#matchOut").innerHTML = matches($("#matchIn").value);
+};
+
+$("#quicDomains").oninput = () => {
+  syncQuicDirtyUI();
+  if ($("#matchIn").value.trim()) $("#matchOut").innerHTML = matches($("#matchIn").value);
+};
+
+$("#quicSaveBtn").onclick = e => busy(e.target, async () => {
+  const payload = {
+    mode: pendingQuic.mode,
+    categories: [...(pendingQuic.categories || [])],
+    domains: parseQuicDomains(),
+  };
+  const r = await apiWithReconnect("quic", payload, {
+    waitMsg: "正在应用 QUIC (UDP 443) 拦截规则，等待自动重连",
+    verify: async () => {
+      const st = await api("state");
+      if (st.quic_block && st.quic_block.mode === payload.mode) {
+        return {ok: true, message: `QUIC 拦截规则已设为「${QUIC_LABEL[payload.mode]}」并生效`, state: st};
+      }
+      throw new Error("已重连，但 QUIC 规则状态未变更，请重试");
+    },
+  });
+  applyState(r.state);
+  if (lastStatus) renderStatusData(lastStatus);
+  if ($("#matchIn").value.trim()) $("#matchOut").innerHTML = matches($("#matchIn").value);
   toast(r.message);
 });
 
