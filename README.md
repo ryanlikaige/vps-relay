@@ -1,4 +1,4 @@
-# vps-relay (V9)
+# vps-relay (V10)
 
 单机 VPS 专用的 `sing-box` 一键部署脚本与轻量级 Web 管理面板（仅依赖 Python 3 标准库）。
 
@@ -25,7 +25,7 @@
 2. **② Google / GPT / Grok / Meta**：包含 `jnn-pa.googleapis.com`（Google BotGuard 风控校验）、`assistant-s3.googleapis.com`、`scone-pa.clients6.google.com`、`ggpht.com` 等全部 Google / Gemini 移动端与网页端域名、Antigravity、Google Cloud，以及 ChatGPT/OpenAI、Grok/xAI、Meta 全部域名。
 3. **③ Claude AI**：Claude 网页、桌面端、App、Anthropic API、Artifacts 沙盒、验证盾牌与支付全部相关域名。
 
-> **QUIC 优化**：② 与 ③ 在启用任意代理模式（SOCKS5 / HY2 / VLESS）时均自动阻断 UDP 443 (QUIC)，迫使 Android Gemini / Google App（Cronet）稳定走 TCP TLS 1.3；① YouTube 在直连与 HY2/VLESS 下完整保留 QUIC 加速。
+> **QUIC (UDP 443) 拦截策略（V10 可配置）**：可在面板「分流」页自由切换 **全局拦截（默认推荐） / 智能默认 / 指定网站（按分类或自定义域名）/ 不拦截**，自动下发 `sing-box` 路由拒绝规则，彻底避免 Stripe 支付表单、住宅 ISP 代理或客户端 UDP 丢包导致的 `ERR_QUIC_PROTOCOL_ERROR`，且不影响 Hysteria2 隧道本身。
 
 ---
 
@@ -34,7 +34,7 @@
 ### 已有 V8 面板（推荐，免 SSH）
 
 进入面板 **「系统」→「面板更新」**：
-* **上传 ZIP 更新**：直接选择 `vps-relay-v9.zip` 点击「上传 ZIP 并更新」，自动迁移域名规则、校验重启并刷新页面。
+* **上传 ZIP 更新**：直接选择 `vps-relay-v10.zip` 点击「上传 ZIP 并更新」，自动迁移域名规则、校验重启并刷新页面。
 * **从 GitHub 更新**：覆盖提交到 `ryanlikaige/vps-relay` 的 `main` 分支后，在面板点击「从 GitHub 一键更新」。
 
 ### 命令行全新安装或从旧版升级
@@ -43,8 +43,8 @@
 # 方式 1：GitHub 一键安装 / 升级
 DOMAIN=lighter.loifo.top bash <(curl -fsSL https://raw.githubusercontent.com/ryanlikaige/vps-relay/main/install.sh)
 
-# 方式 2：上传 vps-relay-v9.zip 到 /root/ 本地升级
-python3 -m zipfile -e /root/vps-relay-v9.zip /root/vps-relay && cd /root/vps-relay && DOMAIN=lighter.loifo.top bash install.sh
+# 方式 2：上传 vps-relay-v10.zip 到 /root/ 本地升级
+python3 -m zipfile -e /root/vps-relay-v10.zip /root/vps-relay && cd /root/vps-relay && DOMAIN=lighter.loifo.top bash install.sh
 ```
 
 ---
@@ -54,6 +54,7 @@ python3 -m zipfile -e /root/vps-relay-v9.zip /root/vps-relay && cd /root/vps-rel
 ```bash
 vps-relay info                                  # 查看面板地址、节点、出口开关与三大类策略
 vps-relay update-domains                        # 更新三大类域名清单并同步生效
+vps-relay set-quic <all|smart|custom|off>       # 命令行切换 QUIC (UDP 443) 拦截模式
 vps-relay sync                                  # 校验并同步规则与 sing-box 配置（不重启）
 vps-relay set-domain lighter.loifo.top          # 申请/更新正式证书（--force 强制重签）
 vps-relay reset-password                        # 重置面板密码

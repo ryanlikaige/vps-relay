@@ -1,3 +1,21 @@
+# vps-relay V10 更新说明
+
+## 本次新增（可配置的 QUIC / UDP 443 拦截规则）
+
+1. **面板新增「QUIC (UDP 443) 拦截规则」设置卡片（「分流」页）**：
+   - **全局拦截（默认推荐）**：在 `sing-box` 路由层抢在 `sniff` 之前直接拒绝所有客户端节点（含智能分流与直连节点）的目标 UDP 443，并在 `sniff` 后兜底拦截 `protocol: quic`，迫使浏览器与 Claude Desktop 秒级降级走 TCP (HTTPS)，彻底解决 Stripe 支付表单 `ERR_QUIC_PROTOCOL_ERROR` 及住宅 ISP 代理 UDP 不通问题，且不影响 Hysteria2 隧道本身。
+   - **智能默认**：沿用 V9 策略，仅在 ② Google & AI、③ Claude AI 走代理及 ① YouTube 走 SOCKS5 ISP 时拦截 UDP 443，保留 YouTube 直连与 VPS 节点的 QUIC 加速。
+   - **指定网站**：支持自由勾选要拦截 QUIC 的业务分类，并支持额外填写自定义域名后缀（每行一条）。
+   - **不拦截**：完全放行 UDP 443 / QUIC 流量。
+2. **新增后端接口与命令行支持**：
+   - 新增 `POST /api/quic` 接口（修改后自动 `sing-box check` 校验并热重启，失败自动回滚）。
+   - 新增 `vps-relay set-quic <all|smart|custom|off>` 命令行工具，并在 `vps-relay info` 及面板「概览」页展示当前 QUIC 拦截状态。
+   - 「分流」页实时域名查询框同步显示当前域名是否命中 QUIC 拦截（`· 禁QUIC`）。
+3. **升级自动迁移**：
+   - 从 V9 上传 `vps-relay-v10.zip` 更新时，自动在 `state.json` 中初始化 `quic_block`（默认启用 **全局拦截**），保留所有节点、密钥、证书、代理开关与自定义域名不变。
+
+---
+
 # vps-relay V9 更新说明
 
 ## 一、本次修复与优化（解决 Android / 小米平板 Gemini App 无法访问）
